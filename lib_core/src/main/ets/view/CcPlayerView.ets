@@ -76,7 +76,7 @@ export struct CcPlayerView {
      * Set a listener to handle the gesture ui visible.
      */
     onGestureUIListener?: ((visible: boolean) => void) = (visible: boolean) => {
-        GestureLiveData.getInstance().setVisibleState(visible)
+        this.getGestureChannel().setVisibleState(visible)
     }
     /**
      * The listener to handle the gesture actions.
@@ -91,13 +91,13 @@ export struct CcPlayerView {
                 this.gestureEvent.percent = percent
                 this.gestureEvent.isTouchUp = isTouchUp
             }
-            GestureLiveData.getInstance().setGestureState(this.gestureEvent)
+            this.getGestureChannel().setGestureState(this.gestureEvent)
         }
     /**
      * The listener to handle the double click action.
      */
     onDoubleClickAction: () => void = () => {
-        GestureLiveData.getInstance().onDoubleClick()
+        this.getGestureChannel().onDoubleClick()
     }
     private gestureEvent: GestureEvent | null = null
     /**
@@ -161,6 +161,14 @@ export struct CcPlayerView {
             })
         }
         return this.playerViewLogic
+    }
+
+    /**
+     * Get the gesture channel bound to the player, so that the multiple players in the same page
+     * will not interfere with each other.
+     */
+    private getGestureChannel(): GestureLiveData {
+        return this.player ? this.player.getGestureChannel() : GestureLiveData.getInstance()
     }
 
     private onAspectRatioChanged(): void {

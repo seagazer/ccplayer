@@ -1,21 +1,30 @@
 import { LiveData } from '@seagazer/ccplayer-base';
-import { GestureEvent } from '../CcGestureOverlay';
+import { GestureEvent } from './GestureEvent';
 
 /**
  * The liveData to sync value between CcPlayerView and CcGestureOverlay.
+ *
+ * Each player owns a channel, see {@link CcPlayer#getGestureChannel}, so that the multiple players
+ * in the same page will not interfere with each other. The static #getInstance returns the default
+ * channel, it is kept for the compatibility of the old version.
  *
  * Author: Seagazer
  * Date: 2025/5/21
  */
 export class GestureLiveData {
     private static sInstance = new GestureLiveData()
+
     private gestureState = new LiveData<GestureEvent>()
     private visibleState = new LiveData<boolean>()
-    private doubleClickListener?: () => void = undefined
+    private doubleClickListeners: Set<() => void> = new Set()
 
-    private constructor() {
+    constructor() {
     }
 
+    /**
+     * Get the default channel, it is shared by the views and overlays which are not bound to a
+     * player, and it is kept for the compatibility of the old version.
+     */
     static getInstance(): GestureLiveData {
         return GestureLiveData.sInstance
     }
@@ -25,15 +34,21 @@ export class GestureLiveData {
     }
 
     onDoubleClick() {
-        this.doubleClickListener?.()
+        this.doubleClickListeners.forEach((listener) => {
+            listener()
+        })
     }
 
     addOnDoubleClickListener(listener: () => void) {
-        this.doubleClickListener = listener
+        this.doubleClickListeners.add(listener)
     }
 
-    removeOnDoubleClickListener() {
-        this.doubleClickListener = undefined
+    removeOnDoubleClickListener(listener?: () => void) {
+        if (listener) {
+            this.doubleClickListeners.delete(listener)
+        } else {
+            this.doubleClickListeners.clear()
+        }
     }
     addOnGestureStateChangedListener(listener: (value: GestureEvent) => void) {
         this.gestureState.addOnValueChangedListener(listener)

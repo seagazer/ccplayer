@@ -12,6 +12,16 @@ export { IJK } from './src/main/ets/base/player/IJK'
 
 export { AudioFocusEvent } from './src/main/ets/base/player/AudioFocusEvent'
 
+export { AudioFocusStrategy } from './src/main/ets/base/player/AudioFocusStrategy'
+
+export { PlayerFeature } from './src/main/ets/base/player/PlayerFeature'
+
+export { IPlayerCapability } from './src/main/ets/base/player/PlayerFeature'
+
+export { PlatformSupport } from './src/main/ets/base/PlatformSupport'
+
+export { ListenerRegistry } from './src/main/ets/base/util/ListenerRegistry'
+
 export { AvSessionCallback } from './src/main/ets/base/player/AvSessionCallback'
 
 export { PlayerState } from './src/main/ets/base/player/PlayerState'

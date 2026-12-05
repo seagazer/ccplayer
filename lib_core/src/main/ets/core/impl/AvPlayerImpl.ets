@@ -1,6 +1,17 @@
 import media from '@ohos.multimedia.media';
 import { audio } from '@kit.AudioKit';
-import { AudioFocusEvent, IPlayer, MediaLogger, MediaSource, MediaSourceType, PlayerState } from '@seagazer/ccplayer-base';
+import {
+    AudioFocusEvent,
+    IPlayer,
+    IPlayerCapability,
+    ListenerRegistry,
+    MediaLogger,
+    MediaSource,
+    MediaSourceType,
+    PlatformSupport,
+    PlayerFeature,
+    PlayerState
+} from '@seagazer/ccplayer-base';
 
 const TAG = "[OhosAvPlayer]"
 
@@ -10,7 +21,7 @@ const TAG = "[OhosAvPlayer]"
  * Author: Seagazer
  * Date: 2024/9/18
  */
-export class AvPlayerImpl implements IPlayer {
+export class AvPlayerImpl implements IPlayer, IPlayerCapability {
     static readonly TAG = "AvPlayer"
     private player?: media.AVPlayer = undefined
     private mediaSource?: MediaSource = undefined
@@ -22,17 +33,19 @@ export class AvPlayerImpl implements IPlayer {
     private currentState = PlayerState.STATE_NOT_INIT
     private isPrepared = false
     private startPosition = -1
-    private preparedListeners: Array<() => void> = []
-    private completedListeners: Array<() => void> = []
-    private progressChangedListeners: Array<(position: number) => void> = []
-    private bufferProgressChangedListeners: Array<(position: number) => void> = []
-    private errorListeners: Array<(code: number, message: string) => void> = []
-    private seekChangedListeners: Array<(position: number) => void> = []
-    private volumeChangedListeners: Array<(volume: number) => void> = []
-    private stateChangedListeners: Array<(newState: PlayerState) => void> = []
-    private videoSizeChangedListeners: Array<(width: number, height: number) => void> = []
-    private renderFirstFrameListeners: Array<() => void> = []
-    private audioFocusChangeListener: Array<(event: AudioFocusEvent) => void> = []
+    // The listeners are stored in a registry to avoid the duplicated callback, because the same
+    // listener may be added again when the lifecycle of the page is entered repeatedly.
+    private preparedListeners: ListenerRegistry<() => void> = new ListenerRegistry()
+    private completedListeners: ListenerRegistry<() => void> = new ListenerRegistry()
+    private progressChangedListeners: ListenerRegistry<(position: number) => void> = new ListenerRegistry()
+    private bufferProgressChangedListeners: ListenerRegistry<(position: number) => void> = new ListenerRegistry()
+    private errorListeners: ListenerRegistry<(code: number, message: string) => void> = new ListenerRegistry()
+    private seekChangedListeners: ListenerRegistry<(position: number) => void> = new ListenerRegistry()
+    private volumeChangedListeners: ListenerRegistry<(volume: number) => void> = new ListenerRegistry()
+    private stateChangedListeners: ListenerRegistry<(newState: PlayerState) => void> = new ListenerRegistry()
+    private videoSizeChangedListeners: ListenerRegistry<(width: number, height: number) => void> = new ListenerRegistry()
+    private renderFirstFrameListeners: ListenerRegistry<() => void> = new ListenerRegistry()
+    private audioFocusChangeListener: ListenerRegistry<(event: AudioFocusEvent) => void> = new ListenerRegistry()
     private context: Context
     private bufferPosition: number = 0
     private seekMode: media.SeekMode = media.SeekMode.SEEK_CLOSEST
@@ -86,11 +99,9 @@ export class AvPlayerImpl implements IPlayer {
                     MediaLogger.d(TAG, ">> System callback: prepared")
                     this.isPrepared = true
                     this.changePlayerState(PlayerState.STATE_PREPARED)
-                    if (this.preparedListeners.length > 0) {
-                        this.preparedListeners.forEach((callback) => {
-                            callback()
-                        })
-                    }
+                    this.preparedListeners.forEach((callback) => {
+                        callback()
+                    })
                     this.onReady?.()
                     this.onReady = undefined
                     break
@@ -105,11 +116,9 @@ export class AvPlayerImpl implements IPlayer {
                 case "completed":
                     MediaLogger.d(TAG, ">> System callback: completed")
                     this.changePlayerState(PlayerState.STATE_COMPLETED)
-                    if (this.completedListeners.length > 0) {
-                        this.completedListeners.forEach((callback) => {
-                            callback()
-                        })
-                    }
+                    this.completedListeners.forEach((callback) => {
+                        callback()
+                    })
                     break
                 case "stopped":
                     MediaLogger.d(TAG, ">> System callback: stopped")
@@ -124,11 +133,9 @@ export class AvPlayerImpl implements IPlayer {
                     MediaLogger.attentionE(TAG, ">> System callback: error")
                     this.changePlayerState(PlayerState.STATE_ERROR)
                     this.endBuffering(true)
-                    if (this.errorListeners.length > 0) {
-                        this.errorListeners.forEach((callback) => {
-                            callback(-1, "state error")
-                        })
-                    }
+                    this.errorListeners.forEach((callback) => {
+                        callback(-1, "state error")
+                    })
                     break
             }
         })
@@ -136,52 +143,43 @@ export class AvPlayerImpl implements IPlayer {
             MediaLogger.attentionE(TAG, ">> System callback: onError = " + JSON.stringify(err))
             this.changePlayerState(PlayerState.STATE_ERROR)
             this.endBuffering(true)
-            if (this.errorListeners.length > 0) {
-                this.errorListeners.forEach((callback) => {
-                    if (err) {
-                        callback(err.code, err.message)
-                    } else {
-                        callback(-1, "unknown error")
-                    }
-                })
-            }
+            this.errorListeners.forEach((callback) => {
+                if (err) {
+                    callback(err.code, err.message)
+                } else {
+                    callback(-1, "unknown error")
+                }
+            })
         })
         this.player!.on("startRenderFrame", () => {
             MediaLogger.d(TAG, ">> System callback: render first frame ")
-            if (this.renderFirstFrameListeners.length > 0) {
-                this.renderFirstFrameListeners.forEach((callback) => {
-                    callback()
-                })
-            }
+            this.renderFirstFrameListeners.forEach((callback) => {
+                callback()
+            })
         })
         this.player!.on("videoSizeChange", (width: number, height: number) => {
             MediaLogger.d(TAG, ">> System callback: videoSizeChanged: " + width + " x " + height)
-            if (this.videoSizeChangedListeners.length > 0) {
-                this.videoSizeChangedListeners.forEach((callback) => {
-                    callback(width, height)
-                })
-            }
+            this.videoSizeChangedListeners.forEach((callback) => {
+                callback(width, height)
+            })
         })
         this.player!.on("seekDone", (position) => {
             MediaLogger.d(TAG, ">> System callback: seekDone: " + position)
-            if (this.seekChangedListeners.length > 0) {
-                this.seekChangedListeners.forEach((callback) => {
-                    callback(position)
-                })
-            }
+            this.seekChangedListeners.forEach((callback) => {
+                callback(position)
+            })
             if (this.startPosition !== -1) { // start with seek action
                 this.startPosition = -1
+                // The real state is driven by the 'playing' callback of system, do not change the
+                // state here, otherwise the ui will show playing before the player really started.
                 this.start()
-                this.changePlayerState(PlayerState.STATE_STARTED)
             }
         })
         this.player!.on("volumeChange", (volume) => {
             MediaLogger.d(TAG, ">> System callback: volumeChange: " + volume)
-            if (this.volumeChangedListeners.length > 0) {
-                this.volumeChangedListeners.forEach((callback) => {
-                    callback(volume)
-                })
-            }
+            this.volumeChangedListeners.forEach((callback) => {
+                callback(volume)
+            })
         })
         this.player!.on("timeUpdate", (time) => {
             this.progressChangedListeners.forEach((callback) => {
@@ -286,8 +284,29 @@ export class AvPlayerImpl implements IPlayer {
     }
 
     getPlayerState(): PlayerState {
-        MediaLogger.i(TAG, ">> currentState: " + this.currentState)
+        MediaLogger.d(TAG, ">> currentState: " + this.currentState)
         return this.currentState
+    }
+
+    isFeatureSupported(feature: PlayerFeature): boolean {
+        switch (feature) {
+            case PlayerFeature.SUBTITLE:
+            case PlayerFeature.TRACK_SELECTION:
+                return PlatformSupport.atLeast(12)
+            case PlayerFeature.MEDIA_MUTE:
+                return PlatformSupport.atLeast(12)
+            case PlayerFeature.SUPER_RESOLUTION:
+                return PlatformSupport.atLeast(18)
+            case PlayerFeature.PRECISE_SPEED:
+                return PlatformSupport.atLeast(20)
+            case PlayerFeature.PLAYBACK_RANGE:
+                return PlatformSupport.atLeast(18)
+            case PlayerFeature.OFFLINE_CACHE:
+                return PlatformSupport.atLeast(23)
+            default:
+                // The qoe metrics is not implemented yet.
+                return false
+        }
     }
 
     private changePlayerState(state: PlayerState) {
@@ -426,17 +445,18 @@ export class AvPlayerImpl implements IPlayer {
             this.player.off("timeUpdate")
             this.player.off("audioInterrupt")
             this.player.off("bufferingUpdate")
-            this.preparedListeners = []
-            this.completedListeners = []
-            this.progressChangedListeners = []
-            this.errorListeners = []
-            this.seekChangedListeners = []
-            this.volumeChangedListeners = []
+            this.preparedListeners.clear()
+            this.completedListeners.clear()
+            this.progressChangedListeners.clear()
+            this.bufferProgressChangedListeners.clear()
+            this.errorListeners.clear()
+            this.seekChangedListeners.clear()
+            this.volumeChangedListeners.clear()
             this.changePlayerState(PlayerState.STATE_NOT_INIT)
-            this.stateChangedListeners = []
-            this.videoSizeChangedListeners = []
-            this.renderFirstFrameListeners = []
-            this.audioFocusChangeListener = []
+            this.stateChangedListeners.clear()
+            this.videoSizeChangedListeners.clear()
+            this.renderFirstFrameListeners.clear()
+            this.audioFocusChangeListener.clear()
             try {
                 if (this.isInPlayReadyState()) {
                     await this.player.stop()
@@ -446,7 +466,21 @@ export class AvPlayerImpl implements IPlayer {
             } catch (e) {
                 MediaLogger.attentionE(TAG, "release cause error= " + JSON.stringify(e))
             }
+            // The player is destroyed, mark it undefined to avoid any use after release.
+            this.player = undefined
         }
+        // The media source holds the file descriptor of a local file source, it must be released here,
+        // otherwise the fd will leak until another source is set.
+        this.mediaSource?.release(this.context)
+        this.mediaSource = undefined
+        this.isPrepared = false
+        this.isPlayed = false
+        this.isLazyInitForPlay = false
+        this.isBuffering = false
+        this.bufferPosition = 0
+        this.startPosition = -1
+        this.lastSurfaceId = undefined
+        this.bufferingRecordState = []
     }
 
     seekTo(position: number) {
@@ -530,145 +564,112 @@ export class AvPlayerImpl implements IPlayer {
     }
 
     addOnPreparedListener(listener: () => void): IPlayer {
-        this.preparedListeners.push(listener)
+        this.preparedListeners.add(listener)
         return this
     }
 
     removeOnPreparedListener(listener: () => void): IPlayer {
-        let index = this.preparedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.preparedListeners.splice(index, 1)
-        }
+        this.preparedListeners.remove(listener)
         return this
     }
 
     addOnCompletionListener(listener: () => void): IPlayer {
-        this.completedListeners.push(listener)
+        this.completedListeners.add(listener)
         return this
     }
 
     removeOnCompletionListener(listener: () => void): IPlayer {
-        let index = this.completedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.completedListeners.splice(index, 1)
-        }
+        this.completedListeners.remove(listener)
         return this
     }
 
     addOnErrorListener(listener: (code: number, message: string) => void): IPlayer {
-        this.errorListeners.push(listener)
+        this.errorListeners.add(listener)
         return this
     }
 
     removeOnErrorListener(listener: (code: number, message: string) => void): IPlayer {
-        let index = this.errorListeners.indexOf(listener)
-        if (index >= 0) {
-            this.errorListeners.splice(index, 1)
-        }
+        this.errorListeners.remove(listener)
         return this
     }
 
     addOnProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        this.progressChangedListeners.push(listener)
+        this.progressChangedListeners.add(listener)
         return this
     }
 
     removeOnProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        let index = this.progressChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.progressChangedListeners.splice(index, 1)
-        }
+        this.progressChangedListeners.remove(listener)
         return this
     }
 
     addOnBufferProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        this.bufferProgressChangedListeners.push(listener)
+        this.bufferProgressChangedListeners.add(listener)
         return this
     }
 
     removeOnBufferProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        let index = this.bufferProgressChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.bufferProgressChangedListeners.splice(index, 1)
-        }
+        this.bufferProgressChangedListeners.remove(listener)
         return this
     }
 
     addOnSeekChangedListener(listener: (duration: number) => void): IPlayer {
-        this.seekChangedListeners.push(listener)
+        this.seekChangedListeners.add(listener)
         return this
     }
 
     removeOnSeekChangedListener(listener: (duration: number) => void): IPlayer {
-        let index = this.seekChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.seekChangedListeners.splice(index, 1)
-        }
+        this.seekChangedListeners.remove(listener)
         return this
     }
 
     addOnVolumeChangedListener(listener: (volume: number) => void): IPlayer {
-        this.volumeChangedListeners.push(listener)
+        this.volumeChangedListeners.add(listener)
         return this
     }
 
     removeOnVolumeChangedListener(listener: (volume: number) => void): IPlayer {
-        let index = this.volumeChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.volumeChangedListeners.splice(index, 1)
-        }
+        this.volumeChangedListeners.remove(listener)
         return this
     }
 
     addOnStateChangedListener(listener: (state: PlayerState) => void): IPlayer {
-        this.stateChangedListeners.push(listener)
+        this.stateChangedListeners.add(listener)
         return this
     }
 
     removeOnStateChangedListener(listener: (state: PlayerState) => void): IPlayer {
-        let index = this.stateChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.stateChangedListeners.splice(index, 1)
-        }
+        this.stateChangedListeners.remove(listener)
         return this
     }
 
     addOnVideoSizeChangedListener(listener: (width: number, height: number) => void): IPlayer {
-        this.videoSizeChangedListeners.push(listener)
+        this.videoSizeChangedListeners.add(listener)
         return this
     }
 
     removeOnVideoSizeChangedListener(listener: (width: number, height: number) => void): IPlayer {
-        let index = this.videoSizeChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.videoSizeChangedListeners.splice(index, 1)
-        }
+        this.videoSizeChangedListeners.remove(listener)
         return this
     }
 
     addOnRenderFirstFrameListener(listener: () => void): IPlayer {
-        this.renderFirstFrameListeners.push(listener)
+        this.renderFirstFrameListeners.add(listener)
         return this
     }
 
     removeOnRenderFirstFrameListener(listener: () => void): IPlayer {
-        let index = this.renderFirstFrameListeners.indexOf(listener)
-        if (index >= 0) {
-            this.renderFirstFrameListeners.splice(index, 1)
-        }
+        this.renderFirstFrameListeners.remove(listener)
         return this
     }
 
     addOnAudioFocusChangedListener(listener: (event: AudioFocusEvent) => void): IPlayer {
-        this.audioFocusChangeListener.push(listener)
+        this.audioFocusChangeListener.add(listener)
         return this
     }
 
     removeOnAudioFocusChangedListener(listener: (event: AudioFocusEvent) => void): IPlayer {
-        let index = this.audioFocusChangeListener.indexOf(listener)
-        if (index >= 0) {
-            this.audioFocusChangeListener.splice(index, 1)
-        }
+        this.audioFocusChangeListener.remove(listener)
         return this
     }
 }

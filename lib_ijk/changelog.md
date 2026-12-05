@@ -1,3 +1,7 @@
+# 1.0.7
+- 更新@seagazer/ccplayer-base至1.0.3，跟随 ccplayer 1.3.4 的音频焦点策略、监听注册表与能力查询基座
+- 本插件不提供字幕、多轨、超分等能力，CcPlayer.isFeatureSupported 对 IjkPlayer 统一返回 false
+
 # 1.0.6
 - 更新@seagazer/ccplayer-base至1.0.2
 - 更新@ohos/ijkplayer至2.0.9

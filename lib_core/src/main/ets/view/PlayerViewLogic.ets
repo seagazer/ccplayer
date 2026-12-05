@@ -270,8 +270,10 @@ export class PlayerViewLogic {
         let measureHeight: number = 0
         if (videoRatio < parentViewRatio) {
             if (this.getAspectRatio() === AspectRatio.STRETCH) {
+                // STRETCH means center crop: the width is filled and the height overflows, so the
+                // height must be derived by dividing the width by the video ratio(width / height).
                 measureWidth = this.viewWidth
-                measureHeight = Math.ceil(this.viewWidth * videoRatio)
+                measureHeight = Math.ceil(this.viewWidth / videoRatio)
             } else {
                 measureHeight = this.viewHeight
                 measureWidth = Math.ceil(this.viewWidth * videoRatio / parentViewRatio)

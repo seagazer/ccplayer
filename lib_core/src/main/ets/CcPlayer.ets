@@ -4,15 +4,19 @@ import { BackgroundPlayManager } from './core/BackgroundPlayManager';
 import { PiPWindow, window } from '@kit.ArkUI';
 import { fileIo } from '@kit.CoreFileKit';
 import { PipManager } from './core/PipManager';
+import { GestureLiveData } from './overlay/livedata/GestureLiveData';
 import {
     AudioFocusEvent,
+    AudioFocusStrategy,
     AvSessionCallback,
     IAvSession,
     IMediaExt,
     IPip,
     IPlayer,
+    IPlayerCapability,
     MediaLogger,
     MediaSource,
+    PlayerFeature,
     PlayerState
 } from '@seagazer/ccplayer-base';
 import { common, wantAgent } from '@kit.AbilityKit';
@@ -27,10 +31,18 @@ const TAG = '[CcPlayer]'
  * Author: Seagazer
  * Date: 2022/8/17
  */
-export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
+export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCapability {
     private player: IPlayer
     private context: Context
     private isBackgroundPlay = false
+    private isReleased = false
+    private audioFocusStrategy: AudioFocusStrategy = AudioFocusStrategy.AUTO
+    private isDefaultAudioFocusListenerAdded = false
+    private playSpeed: number = 1.0
+    private isLoop: boolean = false
+    private videoWidth: number = 0
+    private videoHeight: number = 0
+    private gestureChannel: GestureLiveData = new GestureLiveData()
     private avSessionManager?: AvSessionManager = undefined
     private agentInfo?: wantAgent.WantAgentInfo = undefined
     private onMediaChangedListeners: Array<(source: MediaSource) => void> = new Array()
@@ -51,6 +63,11 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
         }
     }
 
+    private videoSizeChangedListener = (width: number, height: number) => {
+        this.videoWidth = width
+        this.videoHeight = height
+    }
+
     constructor(context: Context) {
         this.context = context
         this.player = AvPlayerImpl.create(context)
@@ -60,10 +77,63 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
     private init() {
         if (this.avSessionManager) {
             MediaLogger.attentionW(TAG, "The instance of the player is changed, release the av session and reInit again!")
-            this.avSessionManager.release()
+            this.avSessionManager.release().catch((e: Error) => {
+                MediaLogger.attentionE(TAG, 'release av session cause error= ' + JSON.stringify(e))
+            })
         }
         this.avSessionManager = new AvSessionManager(this)
+        // The listener state belongs to the previous player instance, so reset it before attach.
+        this.isDefaultAudioFocusListenerAdded = false
+        if (this.audioFocusStrategy === AudioFocusStrategy.AUTO) {
+            this.attachDefaultAudioFocusListener()
+        }
+        this.player.addOnVideoSizeChangedListener(this.videoSizeChangedListener)
+    }
+
+    private attachDefaultAudioFocusListener() {
+        if (this.isDefaultAudioFocusListenerAdded) {
+            return
+        }
         this.player.addOnAudioFocusChangedListener(this.defaultAudioFocusChangedListener)
+        this.isDefaultAudioFocusListenerAdded = true
+    }
+
+    private detachDefaultAudioFocusListener() {
+        if (!this.isDefaultAudioFocusListenerAdded) {
+            return
+        }
+        this.player.removeOnAudioFocusChangedListener(this.defaultAudioFocusChangedListener)
+        this.isDefaultAudioFocusListenerAdded = false
+    }
+
+    /**
+     * Set the strategy to handle the audio focus event.
+     *
+     * The default strategy is {@link AudioFocusStrategy.AUTO}, that means the player will pause when
+     * the audio focus is lost and resume when it is gained.
+     *
+     * If the strategy is {@link AudioFocusStrategy.MANUAL}, the player does nothing, the user should
+     * handle the event by {@link addOnAudioFocusChangedListener}.
+     * @param strategy The strategy to set.
+     */
+    setAudioFocusStrategy(strategy: AudioFocusStrategy) {
+        if (this.audioFocusStrategy === strategy) {
+            return
+        }
+        MediaLogger.i(TAG, 'set audio focus strategy= ' + strategy)
+        this.audioFocusStrategy = strategy
+        if (strategy === AudioFocusStrategy.AUTO) {
+            this.attachDefaultAudioFocusListener()
+        } else {
+            this.detachDefaultAudioFocusListener()
+        }
+    }
+
+    /**
+     * Get the current strategy of the audio focus.
+     */
+    getAudioFocusStrategy(): AudioFocusStrategy {
+        return this.audioFocusStrategy
     }
 
     /**
@@ -76,6 +146,7 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
             this.player.release()
         }
         this.player = player
+        this.isReleased = false
         this.init()
     }
 
@@ -121,21 +192,55 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
         this.player.reset()
     }
 
-    release() {
-        if (this.avSessionManager) {
-            this.avSessionManager.release()
+    /**
+     * Release the player and wait until all the asynchronous cleanup of the framework finished.
+     *
+     * The release order matters: the pip window and the background task must be stopped before the
+     * player is released, otherwise their callbacks may access a destroyed player instance.
+     *
+     * Use this method in `aboutToDisappear` if you need to make sure the resources are freed before
+     * the page is really gone.
+     */
+    async releaseAsync(): Promise<void> {
+        if (this.isReleased) {
+            MediaLogger.attentionW(TAG, 'the player is already released!')
+            return
         }
+        this.isReleased = true
+        await this.disablePip()
         if (this.isBackgroundPlay && this.context) {
-            BackgroundPlayManager.stopBackground(this.context)
+            let stopped = await BackgroundPlayManager.stopBackground(this.context)
+            MediaLogger.d(TAG, 'stop background play= ' + stopped)
+            this.isBackgroundPlay = false
         }
-        this.disablePip()
-        this.player.removeOnAudioFocusChangedListener(this.defaultAudioFocusChangedListener)
-        let state = this.getPlayerState()
-        if (state === PlayerState.STATE_NOT_INIT) {
+        if (this.avSessionManager) {
+            await this.avSessionManager.release()
+            this.avSessionManager = undefined
+        }
+        this.detachDefaultAudioFocusListener()
+        this.player.removeOnVideoSizeChangedListener(this.videoSizeChangedListener)
+        this.onMediaChangedListeners = []
+        this.xComponentController = undefined
+        this.pipManager = undefined
+        this.videoWidth = 0
+        this.videoHeight = 0
+        this.playSpeed = 1.0
+        this.isLoop = false
+        this.player.release()
+    }
+
+    /**
+     * Release the player. This method is kept for compatibility, the asynchronous cleanup is not
+     * waited, use {@link releaseAsync} instead if the release result matters.
+     */
+    release() {
+        if (this.isReleased) {
             MediaLogger.attentionW(TAG, 'current state is already released!')
             return
         }
-        this.player.release()
+        this.releaseAsync().catch((e: Error) => {
+            MediaLogger.attentionE(TAG, 'release cause error= ' + JSON.stringify(e))
+        })
     }
 
     seekTo(position: number) {
@@ -155,6 +260,7 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
     }
 
     setLooper(isLoop: boolean) {
+        this.isLoop = isLoop
         this.player.setLooper(isLoop)
     }
 
@@ -163,7 +269,43 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
     }
 
     setPlaySpeed(speed: number | media.PlaybackSpeed): void {
+        // Record the speed to sync the state to the av session, because the av session needs the
+        // speed to show the fast forward state in the control center.
+        this.playSpeed = speed as number
         this.player.setPlaySpeed(speed)
+    }
+
+    getPlaySpeed(): number {
+        return this.playSpeed
+    }
+
+    isLooper(): boolean {
+        return this.isLoop
+    }
+
+    getVideoWidth(): number {
+        return this.videoWidth
+    }
+
+    getVideoHeight(): number {
+        return this.videoHeight
+    }
+
+    /**
+     * Get the gesture channel of this player.
+     *
+     * The CcPlayerView and the CcGestureOverlay which are bound to the same player share the same
+     * channel, so the multiple players in the same page will not interfere with each other.
+     */
+    getGestureChannel(): GestureLiveData {
+        return this.gestureChannel
+    }
+
+    isFeatureSupported(feature: PlayerFeature): boolean {
+        if (this.player instanceof AvPlayerImpl) {
+            return this.player.isFeatureSupported(feature)
+        }
+        return false
     }
 
     isPlaying(): boolean {
@@ -308,6 +450,10 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
     }
 
     addOnAudioFocusChangedListener(listener: (event: AudioFocusEvent) => void): IPlayer {
+        // Compatible with the old behavior: the default strategy is taken over by the user listener.
+        // Call #setAudioFocusStrategy(AudioFocusStrategy.AUTO) to restore the default strategy, in
+        // that case the default handler and the user listener work together.
+        this.setAudioFocusStrategy(AudioFocusStrategy.MANUAL)
         this.player.addOnAudioFocusChangedListener(listener)
         return this
     }
@@ -320,15 +466,25 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt {
     async bindAvSession(context: common.BaseContext, sessionName: string, type: avSession.AVSessionType,
         agentInfo: wantAgent.WantAgentInfo) {
         this.agentInfo = agentInfo
+        this.checkAvSessionManagerNotNull()
         this.avSessionManager!.bindAvSession(context, sessionName, type, agentInfo)
     }
 
     addAvSessionCallback(callback: AvSessionCallback) {
+        this.checkAvSessionManagerNotNull()
         this.avSessionManager!.addAvSessionCallback(callback)
     }
 
     removeAvSessionCallback(callback: AvSessionCallback) {
+        this.checkAvSessionManagerNotNull()
         this.avSessionManager!.removeAvSessionCallback(callback)
+    }
+
+    private checkAvSessionManagerNotNull() {
+        if (!this.avSessionManager) {
+            // Recreate the manager when it is released before or the play impl of the player is changed.
+            this.avSessionManager = new AvSessionManager(this)
+        }
     }
 
     async setBackgroundPlayEnable(enable: boolean) {

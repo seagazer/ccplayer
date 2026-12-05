@@ -51,6 +51,15 @@ ohpm install @seagazer/ccplayer
   | stop                                  | void                                                                                | void                    | 停止播放                                                      |
   | reset                                 | void                                                                                | void                    | 重置播放器                                                    |
   | release                               | void                                                                                | void                    | 释放播放器                                                    |
+  | releaseAsync                          | void                                                                                | Promise\<void>          | 释放播放器并等待画中画、后台任务、播控中心清理完成后返回      |
+  | setAudioFocusStrategy                 | strategy: AudioFocusStrategy                                                        | void                    | 设置音频焦点处理策略，默认 AUTO                               |
+  | getAudioFocusStrategy                 | void                                                                                | AudioFocusStrategy      | 获取当前音频焦点处理策略                                      |
+  | isFeatureSupported                    | feature: PlayerFeature                                                              | boolean                 | 查询当前播放内核是否支持指定能力                              |
+  | getPlaySpeed                          | void                                                                                | number                  | 获取当前播放倍速                                              |
+  | isLooper                              | void                                                                                | boolean                 | 当前是否循环播放                                              |
+  | getVideoWidth                         | void                                                                                | number                  | 获取当前视频宽度                                              |
+  | getVideoHeight                        | void                                                                                | number                  | 获取当前视频高度                                              |
+  | getGestureChannel                     | void                                                                                | GestureLiveData         | 获取该播放器的手势数据通道，CcPlayerView与Overlay共用         |
   | seekTo                                | position: number                                                                    | void                    | 跳转至指定进度                                                |
   | setSeekMode                           | mode: media.SeekMode                                                                | void                    | 设置seek模式，默认SEEK_CLOSEST                                |
   | setMediaSource                        | mediaSource: MediaSource , onReady?: ()=>void                                       | void                    | 设置媒体资源，在onReady回调中可以调用start开启播放            |
@@ -236,6 +245,26 @@ ohpm install @seagazer/ccplayer
   | ---------- | ---------- | ---------- |
   | onNext     | () => void | 播放下一首 |
   | onPrevious | () => void | 播放上一首 |
+
+- AudioFocusStrategy 音频焦点处理策略
+  | 枚举值 | 说明                                                     |
+  | ------ | -------------------------------------------------------- |
+  | AUTO   | 播放器自动处理：失去焦点暂停、获得焦点恢复               |
+  | MANUAL | 播放器不处理，由用户通过 addOnAudioFocusChangedListener 处理 |
+
+  > 兼容说明：调用 `addOnAudioFocusChangedListener` 会自动切换为 `MANUAL`（与旧版本行为一致）；如需默认策略与自定义监听共存，请显式调用 `setAudioFocusStrategy(AudioFocusStrategy.AUTO)`。
+
+- PlayerFeature 播放内核能力
+  | 枚举值            | 说明                       |
+  | ----------------- | -------------------------- |
+  | SUBTITLE          | 外挂/内嵌字幕              |
+  | TRACK_SELECTION   | 音轨与字幕轨切换           |
+  | SUPER_RESOLUTION  | 超分辨率                   |
+  | OFFLINE_CACHE     | 边播边缓存                 |
+  | MEDIA_MUTE        | 按媒体类型静音             |
+  | PLAYBACK_RANGE    | 播放区间                   |
+  | PRECISE_SPEED     | 精确倍速（0.25~4.0）       |
+  | QOE_METRICS       | 播放质量指标               |
 
 - PlayerState 播放器状态  
   | 枚举值          | 说明                   |
@@ -617,4 +646,4 @@ struct IjkSample {
 
 更多使用场景和示例，例如自定义手势操作 UI，播放器状态事件监听，绑定播控中心等，类似抖音的列表预加载播放，可以参考本库代码仓的 entry 示例工程：
 https://github.com/seagazer/ccplayer
-使用过程中存在任何相关问题欢迎各位开发者提Issue和PR，欢迎大家一起共建完善该库。
+使用过程中存在任何相关问题欢迎各位开发者提Issue和PR，或者加群反馈（Q群:1051643574），欢迎大家一起共建完善该库，如果觉得对你有用，请给个star鼓励一下谢谢。

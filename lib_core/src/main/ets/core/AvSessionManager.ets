@@ -83,21 +83,32 @@ export class AvSessionManager implements IAvSession {
         this.mediaSource = mediaSource
     }
 
-    release() {
+    async release(): Promise<void> {
         this.callbacks.clear()
-        if (this.avSession) {
-            this.avSession.setAVMetadata({ assetId: "" })
-            this.avSession.off("play")
-            this.avSession.off("pause")
-            this.avSession.off("seek")
-            this.avSession.off("fastForward")
-            this.avSession.off("rewind")
-            this.avSession.deactivate()
-            this.avSession.destroy()
-            this.avSession = undefined
-        }
         this.player.removeOnStateChangedListener(this.stateChangedListener)
         this.player.removeOnSeekChangedListener(this.seekChangedListener)
+        const session = this.avSession
+        this.avSession = undefined
+        if (!session) {
+            return
+        }
+        try {
+            // Unregister all the action listeners, include the playNext/playPrevious which are
+            // missed before, otherwise the session will hold the callbacks after release.
+            session.off("play")
+            session.off("pause")
+            session.off("seek")
+            session.off("fastForward")
+            session.off("rewind")
+            session.off("playNext")
+            session.off("playPrevious")
+            await session.setAVMetadata({ assetId: "" })
+            await session.deactivate()
+            await session.destroy()
+            MediaLogger.d(TAG, "release session success")
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "release session error= " + JSON.stringify(e))
+        }
     }
 
     private setupMediaInfo() {
@@ -154,7 +165,17 @@ export class AvSessionManager implements IAvSession {
                 elapsedTime: this.player.getCurrentPosition(),
                 updateTime: new Date().getTime()
             },
-            duration: this.player.getDuration()
+            duration: this.player.getDuration(),
+            speed: this.player.getPlaySpeed(),
+            // The buffered duration makes the progress bar of the control center show the buffer range.
+            bufferedTime: this.player.getBufferPosition(),
+            loopMode: this.player.isLooper() ? avSession.LoopMode.LOOP_MODE_SINGLE : avSession.LoopMode.LOOP_MODE_SEQUENCE
+        }
+        let videoWidth = this.player.getVideoWidth()
+        let videoHeight = this.player.getVideoHeight()
+        if (videoWidth > 0 && videoHeight > 0) {
+            result.videoWidth = videoWidth
+            result.videoHeight = videoHeight
         }
         return result
     }

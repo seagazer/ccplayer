@@ -20,13 +20,14 @@ export class MediaSourceFactory {
      * @param cover The cover image of media file.
      */
     public static async createFile(title: string, filePath: string, cover?: string | PixelMap): Promise<MediaSource> {
-        let fdPath = 'fd://'
         MediaLogger.i(TAG, "filePath = " + filePath)
-        let file = await fs.open(filePath, fs.OpenMode.READ_ONLY)
-        let url = fdPath + file.fd
-        MediaLogger.d(TAG, "createFile = " + url)
-        let source = new MediaSource(MediaSourceType.FILE, title, cover)
-        source.url = url
+        const file = await fs.open(filePath, fs.OpenMode.READ_ONLY)
+        const source = new MediaSource(MediaSourceType.FILE, title, cover)
+        // The AVPlayer consumes the source by a "fd://" url, so the url is kept for the player,
+        // meanwhile the fd is recorded in the source to control its lifetime explicitly.
+        source.url = 'fd://' + file.fd
+        source.bindFd(file.fd)
+        MediaLogger.d(TAG, "createFile = " + source.url)
         return source
     }
 

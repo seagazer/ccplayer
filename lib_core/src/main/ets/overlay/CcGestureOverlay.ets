@@ -2,6 +2,7 @@ import { BuilderNode, FrameNode, UIContext, window } from '@kit.ArkUI'
 import { CcPlayer } from '../CcPlayer'
 import { BaseOverlayConfig } from './base/BaseOverlayConfig'
 import { GestureLiveData } from './livedata/GestureLiveData'
+import { GestureEvent } from './livedata/GestureEvent'
 import { GestureType, MediaLogger, timeToString } from '@seagazer/ccplayer-base'
 import { BaseOverlayController } from './base/BaseOverlayController'
 
@@ -16,6 +17,7 @@ const TAG = "[CcGestureOverlay]"
 export class CcGestureOverlay extends BaseOverlayController<GestureOverlayConfig> {
     private overlayView: WrappedBuilder<[GestureOverlayConfig]> = wrapBuilder(overlay)
     private player: CcPlayer
+    private liveData: GestureLiveData
     private playerWindow?: window.Window
     private totalDuration: number = 0
     private prepareListener = () => {
@@ -49,20 +51,23 @@ export class CcGestureOverlay extends BaseOverlayController<GestureOverlayConfig
     constructor(player: CcPlayer) {
         super()
         this.player = player
+        // The channel is owned by the player, so the overlay only receives the gesture action of the
+        // view which is bound to the same player.
+        this.liveData = player.getGestureChannel()
         this.config = new GestureOverlayConfig(player)
     }
 
     aboutToAppear(): void {
-        GestureLiveData.getInstance().addOnGestureStateChangedListener(this.gestureChangedListener)
-        GestureLiveData.getInstance().addOnVisibleStateChangedListener(this.visibleChangedListener)
-        GestureLiveData.getInstance().addOnDoubleClickListener(this.doubleClickListener)
+        this.liveData.addOnGestureStateChangedListener(this.gestureChangedListener)
+        this.liveData.addOnVisibleStateChangedListener(this.visibleChangedListener)
+        this.liveData.addOnDoubleClickListener(this.doubleClickListener)
         this.player.addOnPreparedListener(this.prepareListener)
     }
 
     aboutToDisappear(): void {
-        GestureLiveData.getInstance().removeOnGestureStateChangedListener(this.gestureChangedListener)
-        GestureLiveData.getInstance().removeOnVisibleStateChangedListener(this.visibleChangedListener)
-        GestureLiveData.getInstance().removeOnDoubleClickListener()
+        this.liveData.removeOnGestureStateChangedListener(this.gestureChangedListener)
+        this.liveData.removeOnVisibleStateChangedListener(this.visibleChangedListener)
+        this.liveData.removeOnDoubleClickListener(this.doubleClickListener)
         this.player.removeOnPreparedListener(this.prepareListener)
     }
 
@@ -243,16 +248,4 @@ class GestureOverlayConfig extends BaseOverlayConfig {
     totalDuration: number = 0
 }
 
-export class GestureEvent {
-    uiContext: UIContext
-    type: GestureType
-    percent: number
-    isTouchUp: boolean
-
-    constructor(uiContext: UIContext, type: GestureType, percent: number, isTouchUp: boolean) {
-        this.uiContext = uiContext
-        this.type = type
-        this.percent = percent
-        this.isTouchUp = isTouchUp
-    }
-}
+export { GestureEvent } from './livedata/GestureEvent'

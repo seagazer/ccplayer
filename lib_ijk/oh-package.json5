@@ -17,10 +17,10 @@
   "description": "An extensions of ijkplayer for ccplayer.",
   "main": "Index.ets",
   "repository": "https://github.com/seagazer/ccplayer",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "homepage": "https://github.com/seagazer",
   "dependencies": {
-    "@seagazer/ccplayer-base": "1.0.2",
+    "@seagazer/ccplayer-base": "1.0.3",
     "@ohos/ijkplayer": "2.0.9"
   },
   "dynamicDependencies": {}

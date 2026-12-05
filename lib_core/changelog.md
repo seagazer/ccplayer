@@ -1,3 +1,21 @@
+# 1.3.4
+- 新增 `CcPlayer.releaseAsync()`，按序等待画中画、后台任务、播控中心清理完成后再释放播放器；`release()` 保留为兼容入口
+- 新增 `CcPlayer.setAudioFocusStrategy()` 与 `getAudioFocusStrategy()`，音频焦点默认策略与自定义监听解耦
+- 新增 `CcPlayer.isFeatureSupported()`，用于查询当前播放内核支持的能力
+- 新增 `CcPlayer.getPlaySpeed()` / `isLooper()` / `getVideoWidth()` / `getVideoHeight()`，用于同步播控中心状态
+- 修复 `AvPlayerImpl` 释放时未释放当前媒体源，导致本地文件描述符泄漏的问题
+- 修复 `AvPlayerImpl` 释放后仍持有已销毁 player 引用的问题，释放后置空并重置内部状态
+- 修复 `AvSessionManager.release()` 未注销 `playNext`/`playPrevious`、未等待 `deactivate`/`destroy` 的问题
+- 修复播控中心 `AVPlaybackState` 缺少 `speed`/`bufferedTime`/`videoWidth`/`videoHeight`/`loopMode` 的问题，进度条可显示缓冲区间
+- 修复 `PipManager` 重复调用 `startPip()` 导致监听重复添加的问题，新增幂等保护；controller 重建前先注销旧事件
+- 修复手势状态使用全局单例导致同页多播放器串扰的问题，`GestureLiveData` 支持按播放器实例分通道
+- 修复双击监听只有单个槽位的问题，改为监听器集合
+- 修复 `AspectRatio.STRETCH` 在宽屏视频下画面高度计算错误的问题
+- 修复 seek 后手动置为 `STATE_STARTED` 早于系统回调的问题，播放状态统一由系统 `stateChange` 驱动
+- 监听器由数组改为 `ListenerRegistry`（Set），重复添加不再触发重复回调
+- 降低 `getPlayerState()` 日志级别，减少高频查询的日志噪声
+- 依赖 `@seagazer/ccplayer-base` 升级至 1.0.3
+
 # 1.3.3
 - CcPlayerView的customAspectRatioValue改成可选字段
 - 优化细节问题

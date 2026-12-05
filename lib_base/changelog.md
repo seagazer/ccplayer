@@ -1,3 +1,13 @@
+# 1.0.3
+
+- 新增 `PlatformSupport`，封装 `deviceInfo.sdkApiVersion` 与 `canIUse`，用于新版本 API 的运行时门禁
+- 新增 `PlayerFeature` 枚举与 `IPlayerCapability` 接口，作为独立能力查询契约，不污染 `IPlayer` 公开接口
+- 新增 `AudioFocusStrategy` 枚举，用于区分音频焦点的自动处理与手动处理策略
+- 新增 `ListenerRegistry`，基于 Set 实现监听器注册表，避免重复添加导致的重复回调
+- `MediaSource` 新增 `fd` 字段与 `bindFd()` 接口，本地文件源的文件描述符由媒体源自持、由 `release()` 统一关闭
+- `MediaSource.release()` 调整为幂等实现，避免重复关闭已被系统复用的 fd
+- `MediaSourceFactory.createFile()` 不再依赖 `fd://` 字符串反解文件描述符
+
 # 1.0.2
 
 - AspectRatio新增Custom模式，支持用户自定义画面宽高比

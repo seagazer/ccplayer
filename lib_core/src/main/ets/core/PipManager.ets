@@ -18,6 +18,7 @@ export class PipManager implements IPip {
     private context: Context
     private pipController?: PiPWindow.PiPController = undefined
     private navigationId: string = ''
+    private isPipStarted: boolean = false
     private defaultStateChangedListener = (state: PlayerState) => {
         if (state === PlayerState.STATE_STARTED) {
             this.pipController?.updatePiPControlStatus(PiPWindow.PiPControlType.VIDEO_PLAY_PAUSE, PiPWindow.PiPControlStatus.PLAY)
@@ -95,23 +96,45 @@ export class PipManager implements IPip {
         if (this.pipController) {
             MediaLogger.d(TAG, "disable pip")
             await this.stopPip()
+            this.releaseControllerEvents()
+            this.pipController = undefined
+        }
+    }
+
+    /**
+     * Release the events of current pip controller, it must be called before the controller is
+     * recreated, otherwise the previous window will still hold the callbacks.
+     */
+    private releaseControllerEvents() {
+        if (this.pipController) {
             this.pipController.off("controlPanelActionEvent")
             this.pipController.off("stateChange")
-            this.pipController = undefined
         }
     }
 
     async startPip() {
         if (!this.pipController) {
+            MediaLogger.attentionW(TAG, "The pip is not enabled, call #enablePip first.")
+            return
+        }
+        if (this.isPipStarted) {
+            MediaLogger.attentionW(TAG, "The pip is already started.")
             return
         }
         if (this.isControllerChanged) {
+            this.releaseControllerEvents()
             this.pipController = await this.createPipController();
         }
         MediaLogger.d(TAG, "start pip")
+        this.isPipStarted = true
         this.player.addOnStateChangedListener(this.defaultStateChangedListener)
         this.player.addOnVideoSizeChangedListener(this.defaultVideoSizeChangedListener)
-        await this.pipController.startPiP()
+        try {
+            await this.pipController.startPiP()
+        } catch (e) {
+            this.isPipStarted = false
+            MediaLogger.attentionE(TAG, "start pip cause error= " + JSON.stringify(e))
+        }
     }
 
     private async createPipController(): Promise<PiPWindow.PiPController> {
@@ -136,11 +159,17 @@ export class PipManager implements IPip {
             MediaLogger.attentionE(TAG, "The xComponentController is null, must call #setXComponentController first.")
             return
         }
-        if (this.pipController) {
-            MediaLogger.d(TAG, "stop pip")
-            this.player.removeOnStateChangedListener(this.defaultStateChangedListener)
-            this.player.removeOnVideoSizeChangedListener(this.defaultVideoSizeChangedListener)
+        if (!this.pipController || !this.isPipStarted) {
+            return
+        }
+        MediaLogger.d(TAG, "stop pip")
+        this.isPipStarted = false
+        this.player.removeOnStateChangedListener(this.defaultStateChangedListener)
+        this.player.removeOnVideoSizeChangedListener(this.defaultVideoSizeChangedListener)
+        try {
             await this.pipController.stopPiP()
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "stop pip cause error= " + JSON.stringify(e))
         }
     }
 

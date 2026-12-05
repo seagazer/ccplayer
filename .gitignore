@@ -13,3 +13,5 @@
 /oh-package-lock.json5
 **/.test
 /.appanalyzer
+/ITERATION_PLAN.md
+/.workbuddy
