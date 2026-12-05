@@ -1,6 +1,13 @@
 # 1.0.7
 - 更新@seagazer/ccplayer-base至1.0.3，跟随 ccplayer 1.3.4 的音频焦点策略、监听注册表与能力查询基座
 - 本插件不提供字幕、多轨、超分等能力，CcPlayer.isFeatureSupported 对 IjkPlayer 统一返回 false
+- 升级 @ohos/ijkplayer 至 2.0.13
+  - 修复 9 项 FFmpeg 安全漏洞（CVE-2018-13301、CVE-2019-11339、CVE-2022-48434、CVE-2023-6603、CVE-2023-6605、CVE-2024-31578、CVE-2024-36617、CVE-2025-10256、CVE-2025-1594）
+  - 修复日志文件内存泄漏问题
+  - 修复并发调用 stopRecord 导致 pthread_join 崩溃的问题
+  - 新增 auto-mediacodec 选项，可通过 setOption 设置
+  - 原生库调整为 FFmpeg 动态库拆分，arm64 体积由 26M 增至 27M
+- ArkTS 接口声明未变化，IjkPlayerImpl 无需改动
 
 # 1.0.6
 - 更新@seagazer/ccplayer-base至1.0.2

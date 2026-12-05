@@ -8,6 +8,7 @@ import {
     CcTitleBarOverlay,
     GestureType,
     MediaSourceFactory,
+    PlayerFeature,
     PlayerState
 } from '@seagazer/ccplayer';
 import { MOCK_SOURCE, toast } from '../Extensions';
@@ -27,6 +28,7 @@ export struct CcPlayerViewSample {
     @State ratioText: string = "AUTO"
     @State totalDuration: number = 0
     @State navigationId: string = ''
+    @State supportedFeatures: string = ''
     private playIndex: number = 0
     private preparedListener = () => {
         this.totalDuration = this.player.getDuration()
@@ -80,6 +82,27 @@ export struct CcPlayerViewSample {
             .addOnPreparedListener(this.preparedListener)
             .addOnStateChangedListener(this.stateChangedListener)
             .addOnErrorListener(this.errorListener)
+        // 查询并展示当前播放内核支持的能力，不同内核结果不同
+        this.supportedFeatures = this.querySupportedFeatures()
+    }
+
+    private querySupportedFeatures(): string {
+        let features: PlayerFeature[] = [
+            PlayerFeature.SUBTITLE,
+            PlayerFeature.TRACK_SELECTION,
+            PlayerFeature.SUPER_RESOLUTION,
+            PlayerFeature.OFFLINE_CACHE,
+            PlayerFeature.MEDIA_MUTE,
+            PlayerFeature.PRECISE_SPEED,
+            PlayerFeature.PLAYBACK_RANGE
+        ]
+        let supported: string[] = []
+        features.forEach((feature: PlayerFeature) => {
+            if (this.player.isFeatureSupported(feature)) {
+                supported.push(feature)
+            }
+        })
+        return supported.length > 0 ? "supported: " + supported.join(" | ") : "supported: none"
     }
 
     aboutToDisappear(): void {
@@ -90,7 +113,8 @@ export struct CcPlayerViewSample {
             .removeOnStateChangedListener(this.stateChangedListener)
             .removeOnErrorListener(this.errorListener)
         this.player.removeOnPipStateChangedListener(this.pipStateChangedListener)
-        this.player.release()
+        // 释放并等待画中画、后台任务、播控中心清理完成
+        this.player.releaseAsync()
     }
 
     // 用户自己手动处理手势事件
@@ -114,6 +138,13 @@ export struct CcPlayerViewSample {
     build() {
         NavDestination() {
             Column() {
+                // 展示当前内核支持的能力，用于验证 CcPlayer.isFeatureSupported
+                Text(this.supportedFeatures)
+                    .fontSize(12)
+                    .fontColor('#ff666666')
+                    .width("100%")
+                    .padding({ left: 16, right: 16, bottom: 8 })
+
                 RelativeContainer() {
                     // video view
                     CcPlayerView({

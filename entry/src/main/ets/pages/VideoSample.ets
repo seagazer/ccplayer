@@ -72,7 +72,8 @@ export struct VideoSample {
             .removeOnErrorListener(this.errorListener)
             .removeOnProgressChangedListener(this.progressChangedListener)
             .removeOnSeekChangedListener(this.seekListener)
-        this.player.release()
+        // 释放并等待画中画、后台任务、播控中心清理完成
+        this.player.releaseAsync()
     }
 
     @Builder

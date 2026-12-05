@@ -10,7 +10,6 @@
 - 修复 `PipManager` 重复调用 `startPip()` 导致监听重复添加的问题，新增幂等保护；controller 重建前先注销旧事件
 - 修复手势状态使用全局单例导致同页多播放器串扰的问题，`GestureLiveData` 支持按播放器实例分通道
 - 修复双击监听只有单个槽位的问题，改为监听器集合
-- 修复 `AspectRatio.STRETCH` 在宽屏视频下画面高度计算错误的问题
 - 修复 seek 后手动置为 `STATE_STARTED` 早于系统回调的问题，播放状态统一由系统 `stateChange` 驱动
 - 监听器由数组改为 `ListenerRegistry`（Set），重复添加不再触发重复回调
 - 降低 `getPlayerState()` 日志级别，减少高频查询的日志噪声

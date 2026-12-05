@@ -30,7 +30,8 @@ export struct CustomOverlaySample {
 
     aboutToDisappear(): void {
         this.player.removeOnRenderFirstFrameListener(this.firstFrameListener)
-        this.player.release()
+        // 释放并等待画中画、后台任务、播控中心清理完成
+        this.player.releaseAsync()
     }
 
     private handleGesture = (type: GestureType, percent: number, isTouchUp: boolean) => {

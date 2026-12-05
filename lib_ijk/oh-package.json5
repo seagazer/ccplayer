@@ -21,7 +21,7 @@
   "homepage": "https://github.com/seagazer",
   "dependencies": {
     "@seagazer/ccplayer-base": "1.0.3",
-    "@ohos/ijkplayer": "2.0.9"
+    "@ohos/ijkplayer": "2.0.13"
   },
   "dynamicDependencies": {}
 }

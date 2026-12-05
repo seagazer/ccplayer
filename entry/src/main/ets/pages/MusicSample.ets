@@ -1,4 +1,4 @@
-import { AvSessionCallback, CcPlayer, MediaSource, MediaSourceFactory, PlayerState } from '@seagazer/ccplayer';
+import { AudioFocusStrategy, AvSessionCallback, CcPlayer, MediaSource, MediaSourceFactory, PlayerState } from '@seagazer/ccplayer';
 import { timeToString } from '../Extensions';
 import { Logger } from '../Logger';
 import { common, wantAgent } from '@kit.AbilityKit';
@@ -39,6 +39,9 @@ export struct MusicSample {
         this.isSeeking = false
     }
     @State playIndex: number = 0
+    @State playSpeed: number = 1.0
+    @State isLoop: boolean = false
+    @State focusStrategy: string = 'AUTO'
     private playlist: Array<MediaSource> = []
 
     aboutToAppear(): void {
@@ -102,7 +105,8 @@ export struct MusicSample {
             .removeOnErrorListener(this.errorListener)
             .removeOnProgressChangedListener(this.progressChangedListener)
             .removeOnSeekChangedListener(this.seekListener)
-        this.player.release()
+        // 释放并等待画中画、后台任务、播控中心清理完成
+        this.player.releaseAsync()
     }
 
     build() {
@@ -179,6 +183,58 @@ export struct MusicSample {
                 .width("100%")
                 .margin({ top: 16 })
                 .justifyContent(FlexAlign.SpaceEvenly)
+
+                // 倍速 / 循环 / 音频焦点策略：验证播控中心能同步 speed 与 loopMode
+                Row() {
+                    CButton({
+                        text: "1.0x",
+                        onAction: () => {
+                            this.playSpeed = 1.0
+                            this.player.setPlaySpeed(this.playSpeed)
+                        }
+                    })
+                    CButton({
+                        text: "1.5x",
+                        onAction: () => {
+                            this.playSpeed = 1.5
+                            this.player.setPlaySpeed(this.playSpeed)
+                        }
+                    })
+                    CButton({
+                        text: "2.0x",
+                        onAction: () => {
+                            this.playSpeed = 2.0
+                            this.player.setPlaySpeed(this.playSpeed)
+                        }
+                    })
+                    CButton({
+                        text: "loop",
+                        onAction: () => {
+                            this.isLoop = !this.isLoop
+                            this.player.setLooper(this.isLoop)
+                        }
+                    })
+                    CButton({
+                        text: "focus",
+                        onAction: () => {
+                            if (this.focusStrategy === 'AUTO') {
+                                this.focusStrategy = 'MANUAL'
+                                this.player.setAudioFocusStrategy(AudioFocusStrategy.MANUAL)
+                            } else {
+                                this.focusStrategy = 'AUTO'
+                                this.player.setAudioFocusStrategy(AudioFocusStrategy.AUTO)
+                            }
+                        }
+                    })
+                }
+                .width("100%")
+                .margin({ top: 16 })
+                .justifyContent(FlexAlign.SpaceEvenly)
+
+                Text(`speed= ${this.playSpeed}x   loop= ${this.isLoop}   focus= ${this.focusStrategy}`)
+                    .fontSize(13)
+                    .fontColor('#ff666666')
+                    .margin({ top: 12 })
             }
             .width("100%")
             .height("100%")

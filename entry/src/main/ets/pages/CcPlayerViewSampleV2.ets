@@ -322,7 +322,8 @@ export struct CcPlayerViewSampleV2 {
         .title("CcPlayerViewSampleV2")
         .onWillDisappear(() => {
             // 注意：导航组件，需要在该方法中释放
-            this.player.release()
+            // 释放并等待画中画、后台任务、播控中心清理完成
+            this.player.releaseAsync()
         })
     }
 }

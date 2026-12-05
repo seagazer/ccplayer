@@ -7,6 +7,7 @@ import { CustomOverlaySample } from './CustomOverlaySample'
 import { CcPlayerViewSampleV2 } from './CcPlayerViewSampleV2'
 import { LOGO_COLOR } from '../Extensions'
 import { IjkSample } from './IjkSample'
+import { MultiPlayerSample } from './MultiPlayerSample'
 
 @Entry
 @Component
@@ -14,7 +15,7 @@ struct Home {
     private style = new HomeButtonStyle()
     private navRouter = new NavPathStack()
     private pageData: string[] =
-        ['MusicSample', 'VideoSample', 'CcPlayerViewSample', 'CcPlayerViewSampleV2', 'CustomOverlaySample', 'PagePlayerSample', 'IjkSample']
+        ['MusicSample', 'VideoSample', 'CcPlayerViewSample', 'CcPlayerViewSampleV2', 'CustomOverlaySample', 'PagePlayerSample', 'MultiPlayerSample', 'IjkSample']
     private navigationId: string = 'navId'
 
     aboutToAppear(): void {
@@ -61,6 +62,8 @@ struct Home {
             CustomOverlaySample()
         } else if (name === "PagePlayerSample") {
             PagePlayerSample()
+        } else if (name === "MultiPlayerSample") {
+            MultiPlayerSample()
         } else if (name === "IjkSample") {
             IjkSample()
         }

@@ -1,4 +1,4 @@
-import { CcPlayer, MediaSourceFactory, PlayerState } from '@seagazer/ccplayer'
+import { CcPlayer, MediaSourceFactory, PlayerFeature, PlayerState } from '@seagazer/ccplayer'
 import { IjkPlayer } from '@seagazer/ccplayer-ijk'
 import { timeToString } from '../Extensions'
 import { Logger } from '../Logger'
@@ -12,6 +12,7 @@ export struct IjkSample {
     private i = 0
     @Local currentPosition: number = 0
     @Local totalDuration: number = 0
+    @Local featureText: string = ''
     private controller = new XComponentController()
     private player = new CcPlayer(this.getUIContext().getHostContext()!)
     private ijkPlayer = new IjkPlayer()
@@ -51,6 +52,8 @@ export struct IjkSample {
     aboutToAppear(): void {
         this.ijkPlayer.setXComponentId("ijk_sample")
         this.player.setPlayer(this.ijkPlayer)
+        // IjkPlayer 不提供字幕/多轨/超分等能力，能力查询统一返回不支持
+        this.featureText = "supported: " + (this.player.isFeatureSupported(PlayerFeature.SUBTITLE) ? "subtitle" : "none")
         this.player
             .addOnPreparedListener(this.preparedListener)
             .addOnStateChangedListener(this.stateChangedListener)
@@ -77,6 +80,13 @@ export struct IjkSample {
     build() {
         NavDestination() {
             Column() {
+                // 对比 AVPlayer 示例，IjkPlayer 的能力查询结果为空
+                Text(this.featureText)
+                    .fontSize(12)
+                    .fontColor('#ff666666')
+                    .width("100%")
+                    .padding({ left: 16, right: 16, bottom: 8 })
+
                 XComponent({
                     controller: this.controller,
                     type: XComponentType.SURFACE,
@@ -142,7 +152,8 @@ export struct IjkSample {
         }.title("IjkSample")
         .onWillDisappear(() => {
             // 注意：导航组件，需要在该方法中释放
-            this.player.release()
+            // 释放并等待画中画、后台任务、播控中心清理完成
+            this.player.releaseAsync()
         })
     }
 
