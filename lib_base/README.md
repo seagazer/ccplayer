@@ -8,5 +8,5 @@ ccplayer-base是为CcPlayer提供基础公共能力的库，请勿直接引用�
 ## 依赖方式
 
 ```shell
-ohpm install  @seagazer/ccplayer-base
+ohpm install @seagazer/ccplayer-base
 ```
