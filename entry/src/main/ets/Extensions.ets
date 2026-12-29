@@ -60,6 +60,9 @@ export function playerStateLabel(state: PlayerState): string {
     }
 }
 
+export const LOGO_COLOR =
+    ['#ffc84747', '#ff5dd2c8', '#ff021fb2', '#ffb3d84f', '#ff6ac847', '#ffd29f5d', '#ff5d8cd7', '#ffd84f4f', '#ffdd77e8']
+
 // 与 PiPWindow.PiPState 对应的状态值，示例工程用数字比较以避免引入 syscap 告警
 export const PIP_STATE_ABOUT_TO_START: number = 1
 export const PIP_STATE_STARTED: number = 2
