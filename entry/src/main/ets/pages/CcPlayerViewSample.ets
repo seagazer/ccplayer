@@ -16,7 +16,7 @@ import { Logger } from '../Logger';
 import common from '@ohos.app.ability.common';
 import wantAgent from '@ohos.app.ability.wantAgent';
 import { CButton } from './CButton';
-import { PiPWindow, window } from '@kit.ArkUI';
+import { window } from '@kit.ArkUI';
 
 const TAG = '[CcPlayerViewSample]'
 
@@ -41,9 +41,10 @@ export struct CcPlayerViewSample {
         Logger.e(TAG, "play error= " + code + ", " + message)
         toast("Play error= " + message)
     }
-    private pipStateChangedListener = (state: PiPWindow.PiPState, reason: string) => {
+    private pipStateChangedListener = (state: number, reason: string) => {
         Logger.d(TAG, "pip state= " + state + ', reason= ' + reason)
-        if (state === PiPWindow.PiPState.STOPPED) {
+        // 4 is PiPWindow.PiPState.STOPPED
+        if (state === 4) {
             this.player.stopPip()
         }
     }

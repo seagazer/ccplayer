@@ -1,3 +1,27 @@
+# 1.3.5
+- 升级 `targetSdkVersion` 至 `26.0.0`（API 26 基线），`compatibleSdkVersion` 保持 `5.0.2(14)`，新能力均通过 `PlatformSupport` 运行时门禁与降级
+- 新增 `CcPlayer.stopAsync()` / `resetAsync()`，`releaseAsync()` 等待底层播放器异步释放完成，清理步骤异常不中断后续流程且可重试
+- 新增 `IPlayerAsync` 实现：`AvPlayerImpl` 真正等待 `stop`/`reset`/`release`，`IjkPlayer` 同步实现同一接口
+- 修复 `CcPlayerPool.recycle()` / `destroy()` 未等待播放器清理完成的问题，避免池实例残留媒体源与状态
+- 修复 `MediaSource` 生命周期不可复用：`createFile()` 记录路径并支持 `prepareForUse()` 重新打开 fd/rawfile；`release()` 幂等
+- 修复 `AvPlayerImpl.setMediaSource()` 释放顺序：重置旧播放器 → 释放旧源（非同一对象）→ 打开新源 → 设置新源
+- API 26+ 本地源优先使用 `createMediaSourceWithFd()` 构造 `media.MediaSource` 并传递 `PlaybackStrategy`
+- 统一网络源走 `createMediaSourceWithUrl()` + `setMediaSource(source, strategy)`，无 header 网络源与本地源的 `PlaybackStrategy` 均生效
+- 修复播放器尚未创建完成时设置网络源导致的空指针，统一排队到创建完成后再设置
+- 修复错误回调双发，每次故障仅上报一次；修复 `setSurface()` / `bindXComponent()` 重绑 Surface 不生效的问题
+- 修复缓冲进度只增不减：seek/切源/reset 时重置并按 duration 截断；移除 `getDuration()` 高频调试日志
+- `setLooper()` 增加状态守卫与异常捕获，prepared/playing/paused/completed 状态自动应用
+- 播控中心：seek 按真实播放状态上报；`setPlaySpeed()` / `setLooper()` / `setVolume()` 后刷新状态；注册 `setSpeed` / `setLoopMode` / `setTargetLoopMode` 命令；API 24+ 同步 `setBackgroundPlayMode()`；API 26 声明 `setMediaCenterControlType()`；`AVPlaybackState` 补齐 `volume` / `maxVolume` / `muted`
+- 修复 `CcPlayer.bindAvSession()` 未等待内部绑定完成的问题
+- 统一 AspectRatio 语义：`FILL` 保持比例铺满并裁切，`STRETCH` 拉伸铺满 view；`PlayerViewLogic` 在尺寸/视频尺寸变化时重算
+- 新增 `CcPlayerView` / `CcPlayerViewV2` 播放器换绑处理（V2 通过 `@Monitor("player")` 自动重绑监听与 Surface；V1 在页面复用/尺寸变化时同步）与唯一 XComponent id
+- `PipManager` 所有 `PiPWindow` 调用补充 `canIUse` 门禁；`startPip()` 失败时移除已添加监听并复位；新增 `isPipActive()`（API 23+）
+- `CcPlayer.isFeatureSupported()` 支持委托自定义 `IPlayerCapability` 实现；`IjkPlayer` 明确返回不支持
+- 新增 `CcPlayer.getVolume()`，`CcPlayerPool.destroy()` 返回 `Promise<void>` 串行等待释放
+- 修复 `CcGestureOverlay` 设置窗口亮度未捕获异常导致的构建告警
+- 新增 `StabilitySample` 示例页与 hypium 单元测试（AspectRatio 五组比例、ListenerRegistry、mock IPlayer 异步生命周期）
+- 依赖 `@seagazer/ccplayer-base` 升级至 1.0.4
+
 # 1.3.4
 - 新增 `CcPlayer.releaseAsync()`，按序等待画中画、后台任务、播控中心清理完成后再释放播放器；`release()` 保留为兼容入口
 - 新增 `CcPlayer.setAudioFocusStrategy()` 与 `getAudioFocusStrategy()`，音频焦点默认策略与自定义监听解耦

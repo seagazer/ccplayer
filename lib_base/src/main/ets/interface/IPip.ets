@@ -36,6 +36,11 @@ export interface IPip {
     stopPip(): Promise<void>
 
     /**
+     * Check whether the pip window is active. API 23+ only, returns false on the old devices.
+     */
+    isPipActive(): Promise<boolean>
+
+    /**
      * Add a listener to observe the pip state changed.
      * @param listener The listener to observe the pip state changed.
      */

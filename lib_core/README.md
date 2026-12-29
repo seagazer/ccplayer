@@ -32,6 +32,7 @@ ohpm install @seagazer/ccplayer
 ```
 
 ## 注意事项
+- 从1.3.5版本开始 `targetSdkVersion` 升级至 `26.0.0`（API 26 基线），`compatibleSdkVersion` 保持 `5.0.2(14)`；新平台能力均通过 `PlatformSupport` 做运行时版本与能力门禁
 - 从1.3.2版本开始，内部移除了3.1/3.2兼容性代码，不再支持4.1之前版本
 - 从1.0.6版本开始基于API 12进行重构，仅支持OpenHarmony-5.0+ Release和HarmonyOS 5.0.0+。
 - 如果需要在5.0-Release之前的系统版本中使用，请采用1.0.5及以下版本。各个版本详情可以参照之前版本的ChangeLog说明。
@@ -49,9 +50,11 @@ ohpm install @seagazer/ccplayer
   | startTo                               | position: number                                                                    | void                    | 从指定时间戳开始播放                                          |
   | pause                                 | void                                                                                | void                    | 暂停播放                                                      |
   | stop                                  | void                                                                                | void                    | 停止播放                                                      |
+  | stopAsync                             | void                                                                                | Promise\<void>          | 停止播放并等待底层播放器停止完成                              |
   | reset                                 | void                                                                                | void                    | 重置播放器                                                    |
-  | release                               | void                                                                                | void                    | 释放播放器                                                    |
-  | releaseAsync                          | void                                                                                | Promise\<void>          | 释放播放器并等待画中画、后台任务、播控中心清理完成后返回      |
+  | resetAsync                            | void                                                                                | Promise\<void>          | 重置播放器并等待底层回到 idle 状态                            |
+  | release                               | void                                                                                | void                    | 释放播放器（兼容入口，不等待异步清理）                        |
+  | releaseAsync                          | void                                                                                | Promise\<void>          | 释放播放器并等待画中画、后台任务、播控中心、底层播放器清理完成后返回，失败可重试 |
   | setAudioFocusStrategy                 | strategy: AudioFocusStrategy                                                        | void                    | 设置音频焦点处理策略，默认 AUTO                               |
   | getAudioFocusStrategy                 | void                                                                                | AudioFocusStrategy      | 获取当前音频焦点处理策略                                      |
   | isFeatureSupported                    | feature: PlayerFeature                                                              | boolean                 | 查询当前播放内核是否支持指定能力                              |
@@ -65,7 +68,8 @@ ohpm install @seagazer/ccplayer
   | setMediaSource                        | mediaSource: MediaSource , onReady?: ()=>void                                       | void                    | 设置媒体资源，在onReady回调中可以调用start开启播放            |
   | getMediaSource                        | void                                                                                | MediaSource             | 获取当前播放的媒体资源                                        |
   | setLooper                             | isLoop: boolean                                                                     | void                    | 设置循环播放                                                  |
-  | setVolume                             | vol: number                                                                         | void                    | 设置音量                                                      |
+  | setVolume                             | vol: number                                                                         | void                    | 设置音量（0~1），同步刷新播控中心状态                         |
+  | getVolume                             | void                                                                                | number                  | 获取当前音量                                                  |
   | setPlaySpeed                          | speed: number \| media.PlaybackSpeed                                                | void                    | 设置播放倍速                                                  |
   | isPlaying                             | void                                                                                | boolean                 | 是否正在播放                                                  |
   | getDuration                           | void                                                                                | number                  | 获取媒体资源的总时长                                          |
@@ -106,6 +110,7 @@ ohpm install @seagazer/ccplayer
   | disablePip                            | void                                                                                | void                    | 禁用pip画中画能力                                             |
   | startPip                              | void                                                                                | void                    | 开启pip画中画                                                 |
   | stopPip                               | void                                                                                | void                    | 关闭pip画中画                                                 |
+  | isPipActive                           | void                                                                                | Promise\<boolean>       | 查询画中画窗口是否处于激活状态（API 23+，低版本返回 false）   |
   | addOnPipStateChangedListener          | listener: (state: PiPWindow.PiPState, reason: string) => void                       | void                    | 添加pip状态监听                                               |
   | removeOnPipStateChangedListener       | listener: (state: PiPWindow.PiPState, reason: string) => void                       | void                    | 移除pip状态监听                                               |
   | getSnapshotFromFile                   | filePath: string, width: number, height: number, timestamp: number                  | Promise\<PixelMap>      | 获取视频文件缩略图                                            |
@@ -122,6 +127,30 @@ ohpm install @seagazer/ccplayer
   | createAssets | title: string, rawAssetsPath: string, cover?: string\|PixelMap                                                           | MediaSource           | 通过 Raw 文件创建媒体资源     |
   | createUrl    | title: string, url: string, cover?: string\|Pixelmap, header?: Record<string, string>, strategy?: media.PlaybackStrategy | MediaSource           | 通过网络 url 地址创建媒体资源 |
 
+- IPlayerAsync 可选异步生命周期接口（自定义播放内核可实现，用于让 `CcPlayer` / `CcPlayerPool` 等待底层释放）  
+  | 接口         | 参数 | 返回值         | 说明                 |
+  | ------------ | ---- | -------------- | -------------------- |
+  | stopAsync    | void | Promise\<void> | 停止播放并等待完成   |
+  | resetAsync   | void | Promise\<void> | 重置并等待回到 idle  |
+  | releaseAsync | void | Promise\<void> | 释放并等待销毁完成   |
+
+- MediaSource 媒体资源对象  
+  | 属性/接口       | 参数/类型                 | 返回值             | 说明                                                                 |
+  | --------------- | ------------------------- | ------------------ | -------------------------------------------------------------------- |
+  | filePath        | string                    | void               | 本地文件路径，`createFile` 自动记录，释放后可重新打开                 |
+  | fd              | number                    | void               | 当前持有的文件描述符，由 MediaSource 自持并由 `release` 统一关闭     |
+  | prepareForUse   | context: Context          | Promise\<boolean>  | 准备资源，释放后重新打开 fd/rawfile，支持同一媒体源多次播放          |
+  | release         | context: Context          | void               | 幂等释放当前持有的 fd/rawfile，可配合 `prepareForUse` 再次使用        |
+  | isReleased      | void                      | boolean            | 当前资源是否已释放                                                   |
+
+- PlatformSupport 平台能力门禁  
+  | 接口        | 参数             | 返回值  | 说明                                                                 |
+  | ----------- | ---------------- | ------- | -------------------------------------------------------------------- |
+  | apiVersion  | void             | number  | 获取当前设备 API 版本（sdkApiVersion）                               |
+  | atLeast     | api: number      | boolean | API 26+ 使用 `deviceInfo.apiAvailable('26.0.0')` 优先判断，旧设备回退数值比较 |
+  | hasSysCap   | syscap: string   | boolean | 查询系统能力 `canIUse`                                               |
+  | isSupported | syscap: string, api: number | boolean | 同时检查 API 版本与系统能力                                 |
+
 - MediaLogger 调试信息开关  
   | 接口        | 参数           | 返回值 | 说明                                |
   | ----------- | -------------- | ------ | ----------------------------------- |
@@ -134,7 +163,7 @@ ohpm install @seagazer/ccplayer
   | init        | context: Context, cacheSize: number | void         | 设置播放器实例缓存池大小                    |
   | get         | void                                | CcPlayer     | 从缓存池获取一个可用的播放器实例            |
   | recycle     | player: CcPlayer                    | void         | 回收从缓存池中获取且使用过的播放器实例      |
-  | destroy     | void                                | void         | 清空缓存池中播放器实例,并且重置CcPlayerPool |
+  | destroy     | void                                | Promise\<void> | 清空缓存池中播放器实例并串行等待释放完成，重置CcPlayerPool  |
 
 
 - CcPlayerView 视频播放组件 / CcPlayerViewV2(适用于状态管理框架V2版本) 
@@ -230,8 +259,8 @@ ohpm install @seagazer/ccplayer
   | W_16_9  | 16:9 宽屏        |
   | W_4_3   | 4:3              |
   | W_21_9  | 21:9 宽屏        |
-  | STRETCH | 保持比例裁切填充 |
-  | FILL    | 拉伸填充         |
+  | STRETCH | 拉伸填充（忽略宽高比铺满 View）  |
+  | FILL    | 保持比例铺满（超出裁切）         |
   | CUSTOM  | 自定义画面比例   |
 
 - AudioFocusEvent 音频焦点变更事件  
@@ -334,7 +363,7 @@ struct PlayerViewPage {
 
     private async play() {
         // 7.创建mediaSource
-        let src = await MediaSourceFactory.createFile(this.getUIContext().getHostContext()!.filesDir + "/test.mp4", "test.mp4")
+        let src = await MediaSourceFactory.createFile("test.mp4", this.getUIContext().getHostContext()!.filesDir + "/test.mp4")
         // 8.设置mediaSource
         this.player!.setMediaSource(src, () => {
             // 9.设置成功回调，开始播放
@@ -344,7 +373,7 @@ struct PlayerViewPage {
 
     aboutToDisappear() {
         // 10.释放资源
-        this.player.release()
+        this.player.releaseAsync()
     }
 }
 ```
@@ -387,7 +416,7 @@ struct PlayerViewPage {
 
     private async play() {
         // 3.创建mediaSource
-        let src = await MediaSourceFactory.createFile(this.getUIContext().getHostContext()!.filesDir + "/test.mp4", "test.mp4")
+        let src = await MediaSourceFactory.createFile("test.mp4", this.getUIContext().getHostContext()!.filesDir + "/test.mp4")
         // 4.设置mediaSource
         this.player.setMediaSource(src, () => {
             // 5.设置成功回调，开始播放
@@ -397,7 +426,7 @@ struct PlayerViewPage {
 
     aboutToDisappear() {
         // 6.释放资源
-        this.player.release()
+        this.player.releaseAsync()
     }
 }
 ```
@@ -426,7 +455,7 @@ struct PlayerViewPage {
 
     private async play() {
         // 2.创建mediaSource
-        let src = await MediaSourceFactory.createFile(this.getUIContext().getHostContext()!.filesDir + "/test.mp3", "test.mp3")
+        let src = await MediaSourceFactory.createFile("test.mp3", this.getUIContext().getHostContext()!.filesDir + "/test.mp3")
         // 3.设置mediaSource
         this.player.setMediaSource(src, () => {
             // 4.设置成功回调，开始播放
@@ -436,7 +465,7 @@ struct PlayerViewPage {
 
     aboutToDisappear() {
         // 5.释放资源
-        this.player.release()
+        this.player.releaseAsync()
     }
 }
 ```
@@ -639,7 +668,7 @@ struct IjkSample {
 
     aboutToDisappear() {
         // 10.释放资源
-        this.player.release()
+        this.player.releaseAsync()
     }
 }
 ```

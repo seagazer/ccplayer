@@ -1,5 +1,14 @@
 import { PiPWindow } from '@kit.ArkUI';
-import { AspectRatio, GestureAreaConfig, GestureType, IJK, MediaLogger, MediaSource } from '@seagazer/ccplayer-base';
+import {
+    AspectRatio,
+    calculateSurfaceSize,
+    GestureAreaConfig,
+    GestureType,
+    IJK,
+    MediaLogger,
+    MediaSource,
+    SurfaceSize
+} from '@seagazer/ccplayer-base';
 import { CcPlayer } from '../CcPlayer';
 import { PlayerType } from '../common/PlayerType';
 import { AvPlayerImpl } from '../core/impl/AvPlayerImpl';
@@ -57,6 +66,10 @@ export class PlayerViewLogic {
     private isDoingLayout: boolean = true
     private isShowSurface: boolean = false
     private isFrameReady: boolean = false
+    private isAppeared: boolean = false
+    private isSupportGesture: boolean = false
+    private xComponentController?: XComponentController = undefined
+    private xComponentLoadContext?: object = undefined
     private gestureHandler: GestureHandler | null = null
     private customAspectRatioValue: number = 1.78 // default is 16:9
 
@@ -69,9 +82,8 @@ export class PlayerViewLogic {
         this.videoWidth = width
         this.videoHeight = height
         MediaLogger.d(this.tag, "video size is " + width + " * " + height)
-        if (this.getAspectRatio() === AspectRatio.AUTO || this.getAspectRatio() === AspectRatio.STRETCH) {
-            this.onAspectRatioChanged()
-        }
+        // Recalculate for AUTO/FILL/STRETCH when the real video size becomes known or changed.
+        this.onAspectRatioChanged()
     }
 
     private renderFirstFrameListener = (): void => {
@@ -116,6 +128,10 @@ export class PlayerViewLogic {
         this.customAspectRatioValue = value
     }
 
+    getPlayer(): CcPlayer {
+        return this.player
+    }
+
     getPlayerType(): PlayerType {
         return this.playerType
     }
@@ -132,9 +148,7 @@ export class PlayerViewLogic {
         return this.isShowSurface
     }
 
-    aboutToAppear(isSupportGesture: boolean): void {
-        this.setPlayerType()
-        MediaLogger.d(this.tag, "init, add the listeners")
+    private addPlayerListeners(): void {
         this.player.addOnPreparedListener(this.preparedListener)
             .addOnVideoSizeChangedListener(this.videoSizeChangedListener)
             .addOnRenderFirstFrameListener(this.renderFirstFrameListener)
@@ -142,25 +156,9 @@ export class PlayerViewLogic {
         if (this.player.canUsePip()) {
             this.player.addOnPipStateChangedListener(this.pipStateChangedListener)
         }
-        if (isSupportGesture) {
-            this.gestureHandler = new GestureHandler(
-                this.player, this.gestureAreaConfig, this.horizontalGestureDamping, this.verticalGestureDamping,
-                this.defaultBrightness, this.defaultVolume, this.autoHideControllerDelay,
-                (visible: boolean): void => {
-                    this.onGestureUIVisibleChanged(visible)
-                },
-                (type: GestureType, percent: number, isTouchUp: boolean): void => {
-                    this.onGestureAction(type, percent, isTouchUp)
-                },
-                (): void => {
-                    this.onDoubleClickAction()
-                })
-        }
     }
 
-    aboutToDisappear(): void {
-        MediaLogger.d(this.tag, "release, remove the listeners")
-        this.gestureHandler?.release()
+    private removePlayerListeners(): void {
         this.player.removeOnPreparedListener(this.preparedListener)
             .removeOnVideoSizeChangedListener(this.videoSizeChangedListener)
             .removeOnRenderFirstFrameListener(this.renderFirstFrameListener)
@@ -170,10 +168,103 @@ export class PlayerViewLogic {
         }
     }
 
+    private createGestureHandler(): void {
+        this.gestureHandler = new GestureHandler(
+            this.player, this.gestureAreaConfig, this.horizontalGestureDamping, this.verticalGestureDamping,
+            this.defaultBrightness, this.defaultVolume, this.autoHideControllerDelay,
+            (visible: boolean): void => {
+                this.onGestureUIVisibleChanged(visible)
+            },
+            (type: GestureType, percent: number, isTouchUp: boolean): void => {
+                this.onGestureAction(type, percent, isTouchUp)
+            },
+            (): void => {
+                this.onDoubleClickAction()
+            })
+    }
+
+    aboutToAppear(isSupportGesture: boolean): void {
+        this.isAppeared = true
+        this.isSupportGesture = isSupportGesture
+        this.setPlayerType()
+        MediaLogger.d(this.tag, "init, add the listeners")
+        this.addPlayerListeners()
+        if (isSupportGesture) {
+            this.createGestureHandler()
+        }
+    }
+
+    aboutToDisappear(): void {
+        MediaLogger.d(this.tag, "release, remove the listeners")
+        this.isAppeared = false
+        this.gestureHandler?.release()
+        this.gestureHandler = null
+        this.removePlayerListeners()
+    }
+
+    /**
+     * Rebind the view to another player instance, the listeners and the gesture handler will be
+     * moved to the new player and the current surface will be bound to it.
+     * @param player The new player instance.
+     */
+    rebindPlayer(player: CcPlayer): void {
+        if (player === this.player) {
+            return
+        }
+        MediaLogger.i(this.tag, "rebind player from " + this.player.getTag() + " to " + player.getTag())
+        if (this.isAppeared) {
+            this.removePlayerListeners()
+            this.gestureHandler?.release()
+            this.gestureHandler = null
+        }
+        this.player = player
+        this.videoWidth = 0
+        this.videoHeight = 0
+        this.totalDuration = 0
+        this.isFrameReady = false
+        this.setPlayerType()
+        if (this.isAppeared) {
+            this.addPlayerListeners()
+            if (this.isSupportGesture) {
+                this.createGestureHandler()
+            }
+            this.bindSurfaceToPlayer()
+            if (this.viewWidth > 0 && this.viewHeight > 0) {
+                this.onAspectRatioChanged()
+            }
+        }
+    }
+
+    private bindSurfaceToPlayer(): void {
+        if (!this.xComponentController) {
+            return
+        }
+        if (this.playerType === PlayerType.IJKPLAYER && this.xComponentLoadContext !== undefined) {
+            this.player.bindXComponent(this.xComponentController, this.xComponentLoadContext)
+        } else if (this.playerType === PlayerType.AVPLAYER) {
+            const surfaceId = this.xComponentController.getXComponentSurfaceId()
+            this.player.setSurface(surfaceId)
+            this.player.setXComponentController(this.xComponentController)
+        }
+    }
+
     onAspectRatioChanged(): void {
-        const videoRatio = this.getVideoRatio()
-        MediaLogger.i(this.tag, "aspectRatioChanged = " + videoRatio + ", type = " + this.getAspectRatio())
-        this.onMeasureSurface(videoRatio)
+        if (this.viewWidth <= 0 || this.viewHeight <= 0) {
+            return
+        }
+        const mode = this.getAspectRatio()
+        const size: SurfaceSize = calculateSurfaceSize(this.viewWidth, this.viewHeight, this.videoWidth,
+            this.videoHeight, mode, this.customAspectRatioValue)
+        MediaLogger.i(this.tag, "aspectRatioChanged, mode = " + mode + ", surface = " +
+            size.width + " x " + size.height)
+        if (this.surfaceWidth !== size.width || this.surfaceHeight !== size.height) {
+            MediaLogger.d(this.tag, "measure surface size changed, resize surface")
+            if (!this.isFrameReady) {
+                MediaLogger.i(this.tag, "hide to resize surface, the frame is not ready!")
+                this.isDoingLayout = true
+            }
+            this.setSurfaceSize(size.width, size.height)
+        }
     }
 
     onSizeChange(width: number, height: number): boolean {
@@ -186,9 +277,7 @@ export class PlayerViewLogic {
         }
         this.setSurfaceSize(this.viewWidth, this.viewHeight)
         MediaLogger.d(this.tag, "The player view default size is: " + this.viewWidth + " x " + this.viewHeight)
-        if (this.getAspectRatio() !== AspectRatio.FILL) {
-            this.onAspectRatioChanged()
-        }
+        this.onAspectRatioChanged()
         this.gestureHandler?.setViewSize(this.viewWidth, this.viewHeight)
         return true
     }
@@ -210,6 +299,8 @@ export class PlayerViewLogic {
     bindIjkXComponent(controller: XComponentController, context: object): string {
         const surfaceId = controller.getXComponentSurfaceId()
         MediaLogger.d(this.tag, "bind surface= " + context)
+        this.xComponentController = controller
+        this.xComponentLoadContext = context
         this.player.bindXComponent(controller, context)
         return surfaceId
     }
@@ -217,6 +308,8 @@ export class PlayerViewLogic {
     bindAvPlayerXComponent(controller: XComponentController): string {
         const surfaceId = controller.getXComponentSurfaceId()
         MediaLogger.d(this.tag, "set surface= " + surfaceId)
+        this.xComponentController = controller
+        this.xComponentLoadContext = undefined
         this.player.setSurface(surfaceId)
         this.player.setXComponentController(controller)
         return surfaceId
@@ -240,60 +333,6 @@ export class PlayerViewLogic {
 
     private getAspectRatio(): AspectRatio {
         return this.getAspectRatioCallback()
-    }
-
-    private getVideoRatio(): number {
-        switch (this.getAspectRatio()) {
-            case AspectRatio.W_16_9:
-                return 1.78
-            case AspectRatio.W_4_3:
-                return 1.33
-            case AspectRatio.W_21_9:
-                return 2.33
-            case AspectRatio.FILL:
-                return this.viewWidth / this.viewHeight
-            case AspectRatio.CUSTOM:
-                return this.customAspectRatioValue
-            case AspectRatio.STRETCH:
-            case AspectRatio.AUTO:
-            default:
-                if (this.videoHeight > 0) {
-                    return this.videoWidth / this.videoHeight
-                }
-                return this.surfaceWidth / this.surfaceHeight
-        }
-    }
-
-    private onMeasureSurface(videoRatio: number): void {
-        const parentViewRatio = this.viewWidth / this.viewHeight
-        let measureWidth: number = 0
-        let measureHeight: number = 0
-        if (videoRatio < parentViewRatio) {
-            if (this.getAspectRatio() === AspectRatio.STRETCH) {
-                measureWidth = this.viewWidth
-                measureHeight = Math.ceil(this.viewWidth * videoRatio)
-            } else {
-                measureHeight = this.viewHeight
-                measureWidth = Math.ceil(this.viewWidth * videoRatio / parentViewRatio)
-            }
-        } else {
-            if (this.getAspectRatio() === AspectRatio.STRETCH) {
-                measureHeight = this.viewHeight
-                measureWidth = Math.ceil(this.viewHeight * videoRatio)
-            } else {
-                measureWidth = this.viewWidth
-                measureHeight = Math.ceil(this.viewHeight / videoRatio * parentViewRatio)
-            }
-        }
-        if (this.surfaceWidth !== measureWidth || this.surfaceHeight !== measureHeight) {
-            MediaLogger.d(this.tag, "measure surface size changed, resize surface")
-            if (!this.isFrameReady) {
-                MediaLogger.i(this.tag, "hide to resize surface, the frame is not ready!")
-                this.isDoingLayout = true
-            }
-            this.setSurfaceSize(measureWidth, measureHeight)
-        }
-        MediaLogger.d(this.tag, "measure surface result = " + this.surfaceWidth + " x " + this.surfaceHeight)
     }
 
     private setSurfaceSize(width: number, height: number): void {

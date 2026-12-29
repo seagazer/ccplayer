@@ -165,10 +165,14 @@ export class CcGestureOverlay extends BaseOverlayController<GestureOverlayConfig
                 }
                 break
             case GestureType.BRIGHTNESS:
-                if (this.playerWindow === undefined) {
-                    this.playerWindow = window.findWindow(uiContext.getWindowName())
+                try {
+                    if (this.playerWindow === undefined) {
+                        this.playerWindow = window.findWindow(uiContext.getWindowName())
+                    }
+                    this.playerWindow?.setWindowBrightness(percent)
+                } catch (e) {
+                    MediaLogger.attentionE(TAG, "set window brightness error= " + JSON.stringify(e))
                 }
-                this.playerWindow?.setWindowBrightness(percent)
                 break
             case GestureType.VOLUME:
                 this.player.setVolume(percent)

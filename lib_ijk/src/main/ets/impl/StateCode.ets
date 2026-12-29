@@ -22,4 +22,7 @@ export class StateCode {
     // 90001	播放器内部状态变化	如从暂停切换到播放状态
 
     static readonly MEDIA_INFO_VIDEO_RENDERING_START = 3
+    static readonly MEDIA_INFO_BUFFERING_START = 10000
+    static readonly MEDIA_INFO_BUFFERING_END = 10001
+    static readonly MEDIA_INFO_BUFFERING_UPDATE = 10002
 }

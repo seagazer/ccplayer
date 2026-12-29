@@ -25,6 +25,7 @@ export class MediaSourceFactory {
         const source = new MediaSource(MediaSourceType.FILE, title, cover)
         // The AVPlayer consumes the source by a "fd://" url, so the url is kept for the player,
         // meanwhile the fd is recorded in the source to control its lifetime explicitly.
+        source.filePath = filePath
         source.url = 'fd://' + file.fd
         source.bindFd(file.fd)
         MediaLogger.d(TAG, "createFile = " + source.url)

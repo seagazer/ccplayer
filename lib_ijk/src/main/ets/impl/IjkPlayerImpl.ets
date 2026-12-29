@@ -2,9 +2,13 @@ import {
     AudioFocusEvent,
     IJK,
     IPlayer,
+    IPlayerAsync,
+    IPlayerCapability,
+    ListenerRegistry,
     MediaLogger,
     MediaSource,
     MediaSourceType,
+    PlayerFeature,
     PlayerState
 } from '@seagazer/ccplayer-base';
 import media from '@ohos.multimedia.media';
@@ -31,29 +35,33 @@ const TAG = "[IjkPlayerImpl]"
  * Author: Seagazer
  * Date: 2025/8/2
  */
-export class IjkPlayerImpl implements IPlayer, IIjk {
+export class IjkPlayerImpl implements IPlayer, IPlayerAsync, IPlayerCapability, IIjk {
     private player: IjkMediaPlayer
     private currentState = PlayerState.STATE_NOT_INIT
     private mediaSource?: MediaSource = undefined
     private seekPosition = 0
+    private pendingSeekPosition = -1
     private isPlayed = false
-    private preparedListeners: Array<() => void> = []
-    private completedListeners: Array<() => void> = []
-    private progressChangedListeners: Array<(position: number) => void> = []
-    private bufferProgressChangedListeners: Array<(position: number) => void> = []
-    private errorListeners: Array<(code: number, message: string) => void> = []
-    private seekChangedListeners: Array<(position: number) => void> = []
-    private volumeChangedListeners: Array<(volume: number) => void> = []
-    private stateChangedListeners: Array<(newState: PlayerState) => void> = []
-    private videoSizeChangedListeners: Array<(width: number, height: number) => void> = []
-    private renderFirstFrameListeners: Array<() => void> = []
-    private audioFocusChangeListener: Array<(event: AudioFocusEvent) => void> = []
+    private errorReported = false
+    private bufferPercent = -1
+    private preparedListeners: ListenerRegistry<() => void> = new ListenerRegistry()
+    private completedListeners: ListenerRegistry<() => void> = new ListenerRegistry()
+    private progressChangedListeners: ListenerRegistry<(position: number) => void> = new ListenerRegistry()
+    private bufferProgressChangedListeners: ListenerRegistry<(position: number) => void> = new ListenerRegistry()
+    private errorListeners: ListenerRegistry<(code: number, message: string) => void> = new ListenerRegistry()
+    private seekChangedListeners: ListenerRegistry<(position: number) => void> = new ListenerRegistry()
+    private volumeChangedListeners: ListenerRegistry<(volume: number) => void> = new ListenerRegistry()
+    private stateChangedListeners: ListenerRegistry<(newState: PlayerState) => void> = new ListenerRegistry()
+    private videoSizeChangedListeners: ListenerRegistry<(width: number, height: number) => void> = new ListenerRegistry()
+    private renderFirstFrameListeners: ListenerRegistry<() => void> = new ListenerRegistry()
+    private audioFocusChangeListener: ListenerRegistry<(event: AudioFocusEvent) => void> = new ListenerRegistry()
     private isSetupListener = false
+    private surfaceContext?: object = undefined
     private currentPosition = 0
     private cbVideoSize: number[] = [-1, -1]
     private cbBuffer: number = -1
     private progressTimer = -1
-    private options: Map<string, string[]> = new Map()
+    private options: Map<string, Map<string, string>> = new Map()
     private xComponentId: string = IJK.ID
 
     constructor() {
@@ -74,46 +82,41 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
     }
 
     setOption(category: string, key: string, value: string): void {
-        this.options.set(category, [key, value])
+        let categoryOptions = this.options.get(category)
+        if (!categoryOptions) {
+            categoryOptions = new Map<string, string>()
+            this.options.set(category, categoryOptions)
+        }
+        categoryOptions.set(key, value)
+        if (this.isSetupListener) {
+            try {
+                this.player.setOption(category, key, value)
+            } catch (e) {
+                MediaLogger.attentionE(TAG, "set option error= " + JSON.stringify(e))
+            }
+        }
+    }
+
+    private applyOptions(): void {
+        this.options.forEach((categoryOptions: Map<string, string>, category: string) => {
+            categoryOptions.forEach((value: string, key: string) => {
+                MediaLogger.d(TAG, ">> set option category= " + category + ", key= " + key + ", value= " + value)
+                this.player.setOption(category, key, value)
+            })
+        })
     }
 
     private initIjk(surfaceContext: object) {
         MediaLogger.d(TAG, ">> init ijk")
         this.isSetupListener = true
+        this.surfaceContext = surfaceContext
         MediaLogger.d(TAG, ">> native set context= " + surfaceContext + ", xid= " + this.getXComponentId())
         this.player.setContext(surfaceContext, this.getXComponentId())
         MediaLogger.d(TAG, ">> native setup")
         this.player.native_setup()
 
-        this.options.forEach((value, category) => {
-            MediaLogger.d(TAG, ">> set option category= " + category + ", key= " + value[0] + ", value= " + value[1])
-            this.player.setOption(category, value[0], value[1])
-        })
+        this.applyOptions()
         this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", "1");
-        // //使用精确寻帧 例如，拖动播放后，会寻找最近的关键帧进行播放，很有可能关键帧的位置不是拖动后的位置，而是较前的位置.可以设置这个参数来解决问题
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "enable-accurate-seek", "1");
-        // //预读数据的缓冲区大小
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", "102400");
-        // //停止预读的最小帧数
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", "100");
-        // //启动预加载
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", "1");
-        // // 设置无缓冲，这是播放器的缓冲区，有数据就播放
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", "0");
-        // //跳帧处理,放CPU处理较慢时，进行跳帧处理，保证播放流程，画面和声音同步
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", "5");
-        // // 最大缓冲cache是3s， 有时候网络波动，会突然在短时间内收到好几秒的数据
-        // // 因此需要播放器丢包，才不会累积延时
-        // // 这个和第三个参数packet-buffering无关。
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max_cached_duration", "3000");
-        // // 无限制收流
-        // // this.mIjkMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "infbuf", "1");
-        // // this.mIjkMediaPlayer.setOptionLong(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "infbuf", "1")
-        // // 设置超时
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", "10000000");
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "connect_timeout", "10000000");
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "addrinfo_timeout", "10000000");
-        // this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "dns_cache_timeout", "10000000");
 
         MediaLogger.d(TAG, ">> native register listeners")
         const mOnVideoSizeChangedListener: OnVideoSizeChangedListener = {
@@ -135,6 +138,7 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
                 MediaLogger.d(TAG, ">> System callback: onPrepared")
                 this.isPlayed = true
                 this.changePlayerState(PlayerState.STATE_PREPARED)
+                this.performPendingSeek()
                 this.preparedListeners.forEach((callback) => {
                     callback()
                 })
@@ -154,12 +158,7 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
         const mOnBufferingUpdateListener: OnBufferingUpdateListener = {
             onBufferingUpdate: (percent: number) => {
                 if (this.cbBuffer !== percent) {
-                    // todo the system callback is always repeat
-                    MediaLogger.d(TAG, ">> System callback: onBufferingUpdate= " + percent)
-                    this.bufferProgressChangedListeners.forEach((callback) => {
-                        callback(percent)
-                    })
-                    this.cbBuffer = percent
+                    this.logBufferChanged(percent)
                 }
             }
         }
@@ -174,27 +173,23 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
         const mOnInfoListener: OnInfoListener = {
             onInfo: (what: number, extra: number) => {
                 MediaLogger.d(TAG, ">> System callback: onInfo= " + what)
-                // todo handle other state code
-                // 10000	缓冲开始	播放器开始缓冲数据
-                // 10001	缓冲结束	缓冲完成，即将开始播放
-                // 10002	正在缓冲中	extra 参数通常携带缓冲进度（百分比）
-                // 10008	播放达到文件末尾（EOF）	媒体文件播放完成
-                // 20001	网络带宽不足	可能导致播放卡顿
-                // 20002	尝试重新连接网络	网络中断后重试连接
-                // 20003	网络连接恢复	网络重新连接成功
-                // 20004	开始尝试加载媒体数据	启动媒体加载流程
-                // 30001	切换视频轨道	如从标清切换到高清
-                // 30002	切换音频轨道	切换不同的音频流
-                // 30003	视频解码器初始化完成	视频解码组件准备就绪
-                // 30004	音频解码器初始化完成	音频解码组件准备就绪
-                // 80001	硬解码开启成功	成功启用硬件解码
-                // 80002	硬解码开启失败	自动切换到软件解码
-                // 90001	播放器内部状态变化	如从暂停切换到播放状态
-                if (what === StateCode.MEDIA_INFO_VIDEO_RENDERING_START) {
-                    this.changePlayerState(PlayerState.STATE_STARTED)
-                    this.renderFirstFrameListeners.forEach((callback) => {
-                        callback()
-                    })
+                // 10000 缓冲开始 / 10001 缓冲结束 / 10002 正在缓冲中
+                switch (what) {
+                    case StateCode.MEDIA_INFO_VIDEO_RENDERING_START:
+                        this.changePlayerState(PlayerState.STATE_STARTED)
+                        this.renderFirstFrameListeners.forEach((callback) => {
+                            callback()
+                        })
+                        break
+                    case StateCode.MEDIA_INFO_BUFFERING_START:
+                        this.changePlayerState(PlayerState.STATE_BUFFER_START)
+                        break
+                    case StateCode.MEDIA_INFO_BUFFERING_END:
+                        this.changePlayerState(PlayerState.STATE_BUFFER_END)
+                        break
+                    case StateCode.MEDIA_INFO_BUFFERING_UPDATE:
+                        this.changePlayerState(PlayerState.STATE_BUFFER_UPDATE)
+                        break
                 }
             }
         }
@@ -202,9 +197,8 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
             onError: (what: number, extra: number) => {
                 MediaLogger.d(TAG, ">> System callback: onError= " + what)
                 this.changePlayerState(PlayerState.STATE_ERROR)
-                this.errorListeners.forEach((callback) => {
-                    callback(what, extra.toString())
-                })
+                this.stopProgressTimer()
+                this.reportError(what, extra.toString())
             }
         }
         this.player.setOnVideoSizeChangedListener(mOnVideoSizeChangedListener)
@@ -217,31 +211,66 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
         this.player.setMessageListener()
         const audioFocusEvent: Callback<InterruptEvent> = (event) => {
             MediaLogger.d(TAG, ">> audioFocusChanged= " + event)
-            // INTERRUPT_HINT_NONE	    0	无提示。
-            // INTERRUPT_HINT_RESUME	1	提示音频恢复。
-            // INTERRUPT_HINT_PAUSE	    2	提示音频暂停。
-            // INTERRUPT_HINT_STOP	    3	提示音频停止。
-            // INTERRUPT_HINT_DUCK	    4	提示音频躲避。（躲避：音量减弱，而不会停止）
-            // INTERRUPT_HINT_UNDUCK	5	提示音量恢复。
-            let state = AudioFocusEvent.AUDIO_FOCUS_GAIN
             switch (event.hintType) {
                 case InterruptHintType.INTERRUPT_HINT_PAUSE:
                 case InterruptHintType.INTERRUPT_HINT_STOP:
-                case InterruptHintType.INTERRUPT_HINT_DUCK:
-                    state = AudioFocusEvent.AUDIO_FOCUS_LOST
+                    this.audioFocusChangeListener.forEach((callback) => {
+                        callback(AudioFocusEvent.AUDIO_FOCUS_LOST)
+                    })
                     break
                 case InterruptHintType.INTERRUPT_HINT_RESUME:
-                case InterruptHintType.INTERRUPT_HINT_UNDUCK:
+                    this.audioFocusChangeListener.forEach((callback) => {
+                        callback(AudioFocusEvent.AUDIO_FOCUS_GAIN)
+                    })
+                    break
                 default:
-                    state = AudioFocusEvent.AUDIO_FOCUS_GAIN
+                    // DUCK/UNDUCK only change the volume, they are not focus lost/gain events.
                     break
             }
-            this.audioFocusChangeListener.forEach((callback) => {
-                callback(state)
-            })
         }
         // 设置监听音频中断事件
         this.player.on('audioInterrupt', audioFocusEvent)
+    }
+
+    private logBufferChanged(percent: number): void {
+        MediaLogger.d(TAG, ">> System callback: onBufferingUpdate= " + percent)
+        this.cbBuffer = percent
+        this.bufferPercent = percent
+        const duration = this.getDuration()
+        let position = 0
+        if (duration > 0 && percent > 0) {
+            position = Math.round(duration * percent / 100)
+            if (position > duration) {
+                position = duration
+            }
+        }
+        this.bufferProgressChangedListeners.forEach((callback) => {
+            callback(position)
+        })
+    }
+
+    private performPendingSeek(): void {
+        if (this.pendingSeekPosition < 0) {
+            return
+        }
+        const position = this.pendingSeekPosition
+        this.pendingSeekPosition = -1
+        this.seekPosition = position
+        try {
+            this.player.seekTo(position.toString())
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "pending seek error= " + JSON.stringify(e))
+        }
+    }
+
+    private reportError(code: number, message: string): void {
+        if (this.errorReported) {
+            return
+        }
+        this.errorReported = true
+        this.errorListeners.forEach((callback) => {
+            callback(code, message)
+        })
     }
 
     private changePlayerState(state: PlayerState) {
@@ -254,29 +283,56 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
         })
     }
 
+    private rebuildNative(): void {
+        try {
+            this.player.reset()
+            this.changePlayerState(PlayerState.STATE_IDLE)
+            if (this.surfaceContext !== undefined) {
+                this.player.setContext(this.surfaceContext, this.getXComponentId())
+            }
+            this.player.native_setup()
+            this.applyOptions()
+            this.player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", "1")
+            this.player.setMessageListener()
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "rebuild native error= " + JSON.stringify(e))
+        }
+    }
+
     setMediaSource(mediaSource: MediaSource, onReady?: () => void): void {
         MediaLogger.d(TAG, ">> setMediaSource = " + JSON.stringify(mediaSource))
         this.mediaSource = mediaSource
+        this.errorReported = false
+        this.bufferPercent = -1
+        this.cbBuffer = -1
+        this.cbVideoSize = [-1, -1]
+        this.pendingSeekPosition = -1
+        this.seekPosition = 0
         if (mediaSource.type !== MediaSourceType.NETWORK) {
             MediaLogger.w(TAG, "The ijkPlayer is only support network source!")
-            this.errorListeners.forEach((callback) => {
-                callback(-2, "The ijkPlayer is only support network source!")
-            })
+            this.changePlayerState(PlayerState.STATE_ERROR)
+            this.reportError(-2, "The ijkPlayer is only support network source!")
             return
         }
-        if (this.isPlayed && this.player) {
-            this.reset()
-            this.player.native_setup()
+        if (this.isPlayed && this.isSetupListener) {
+            this.rebuildNative()
         }
         const header = mediaSource.httpHeaders
-        this.player.setDataSource(mediaSource.url)
-        if (header !== undefined) {
-            const map = new Map<string, string>()
-            Object.keys(header).forEach((key) => {
-                map.set(key, header[key])
-                MediaLogger.d(TAG, "url header= [" + key + ":" + header[key] + "]")
-            })
-            this.player.setDataSourceHeader(map)
+        try {
+            this.player.setDataSource(mediaSource.url ?? '')
+            if (header !== undefined) {
+                const map = new Map<string, string>()
+                Object.keys(header).forEach((key) => {
+                    map.set(key, header[key])
+                    MediaLogger.d(TAG, "url header= [" + key + ":" + header[key] + "]")
+                })
+                this.player.setDataSourceHeader(map)
+            }
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "set data source error= " + JSON.stringify(e))
+            this.changePlayerState(PlayerState.STATE_ERROR)
+            this.reportError(-2, "set data source failed")
+            return
         }
         onReady?.()
     }
@@ -300,8 +356,13 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
 
     startTo(position: number): void {
         MediaLogger.d(TAG, ">> start to " + position)
+        const state = this.getPlayerState()
         this.start()
-        this.seekTo(position)
+        if (state === PlayerState.STATE_IDLE || state === PlayerState.STATE_NOT_INIT) {
+            this.pendingSeekPosition = position
+        } else {
+            this.seekTo(position)
+        }
     }
 
     pause(): void {
@@ -313,30 +374,101 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
 
     stop(): void {
         MediaLogger.d(TAG, ">> stop")
-        this.player.stop()
+        try {
+            this.player.stop()
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "stop error= " + JSON.stringify(e))
+        }
         this.stopProgressTimer()
         this.changePlayerState(PlayerState.STATE_STOPPED)
     }
 
     reset(): void {
         MediaLogger.d(TAG, ">> reset")
-        this.player.reset()
+        try {
+            this.player.reset()
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "reset error= " + JSON.stringify(e))
+        }
+        this.stopProgressTimer()
+        this.pendingSeekPosition = -1
+        this.seekPosition = 0
+        this.bufferPercent = -1
+        this.cbBuffer = -1
+        this.currentPosition = 0
         this.changePlayerState(PlayerState.STATE_IDLE)
     }
 
     release(): void {
-        this.stop()
         MediaLogger.d(TAG, ">> release")
-        this.player.setOnVideoSizeChangedListener(null)
-        this.player.setOnPreparedListener(null)
-        this.player.setOnCompletionListener(null)
-        this.player.setOnBufferingUpdateListener(null)
-        this.player.setOnSeekCompleteListener(null)
-        this.player.setOnInfoListener(null)
-        this.player.setOnErrorListener(null)
-        this.player.off('audioInterrupt')
-        this.player.release()
+        this.stopProgressTimer()
+        try {
+            if (this.currentState !== PlayerState.STATE_IDLE && this.currentState !== PlayerState.STATE_NOT_INIT) {
+                this.player.stop()
+            }
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "stop before release error= " + JSON.stringify(e))
+        }
+        try {
+            this.player.setOnVideoSizeChangedListener(null)
+            this.player.setOnPreparedListener(null)
+            this.player.setOnCompletionListener(null)
+            this.player.setOnBufferingUpdateListener(null)
+            this.player.setOnSeekCompleteListener(null)
+            this.player.setOnInfoListener(null)
+            this.player.setOnErrorListener(null)
+            this.player.off('audioInterrupt')
+            this.player.release()
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "release error= " + JSON.stringify(e))
+        }
         this.changePlayerState(PlayerState.STATE_NOT_INIT)
+        this.clearListeners()
+        this.isSetupListener = false
+        this.surfaceContext = undefined
+        this.mediaSource = undefined
+        this.isPlayed = false
+        this.errorReported = false
+        this.bufferPercent = -1
+        this.cbBuffer = -1
+        this.cbVideoSize = [-1, -1]
+        this.pendingSeekPosition = -1
+        this.seekPosition = 0
+        this.currentPosition = 0
+    }
+
+    private clearListeners(): void {
+        this.preparedListeners.clear()
+        this.completedListeners.clear()
+        this.progressChangedListeners.clear()
+        this.bufferProgressChangedListeners.clear()
+        this.errorListeners.clear()
+        this.seekChangedListeners.clear()
+        this.volumeChangedListeners.clear()
+        this.stateChangedListeners.clear()
+        this.videoSizeChangedListeners.clear()
+        this.renderFirstFrameListeners.clear()
+        this.audioFocusChangeListener.clear()
+    }
+
+    stopAsync(): Promise<void> {
+        this.stop()
+        return Promise.resolve()
+    }
+
+    resetAsync(): Promise<void> {
+        this.reset()
+        return Promise.resolve()
+    }
+
+    releaseAsync(): Promise<void> {
+        this.release()
+        return Promise.resolve()
+    }
+
+    isFeatureSupported(feature: PlayerFeature): boolean {
+        // The ijk player is an extended network player, it does not support the platform features.
+        return false
     }
 
     private startProgressTimer() {
@@ -344,7 +476,6 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
         this.stopProgressTimer()
         this.progressTimer = setInterval(() => {
             const position = this.getCurrentPosition()
-            // MediaLogger.d(TAG, "current position= " + position)
             if (this.currentPosition !== position) {
                 this.progressChangedListeners.forEach((callback) => {
                     callback(position)
@@ -389,17 +520,11 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
     }
 
     isPlaying(): boolean {
-        // todo
-        MediaLogger.d(TAG, "currentState= " + this.currentState)
-        // return this.currentState === PlayerState.STATE_STARTED || this.currentState === PlayerState.STATE_BUFFER_START
-        //     || this.currentState === PlayerState.STATE_BUFFER_UPDATE || this.currentState === PlayerState.STATE_BUFFER_END
         return this.player.isPlaying()
     }
 
     getDuration(): number {
-        const duration = this.player.getDuration()
-        MediaLogger.d(TAG, "duration = " + duration)
-        return duration
+        return this.player.getDuration()
     }
 
     getCurrentPosition(): number {
@@ -407,12 +532,25 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
     }
 
     getBufferPosition(): number {
-        // todo
-        throw new Error("Not support for ijkplayer now.");
+        try {
+            const current = this.player.getCurrentPosition()
+            const cached = Math.max(this.player.getVideoCachedDuration(), this.player.getAudioCachedDuration())
+            const duration = this.player.getDuration()
+            let result = cached > 0 ? current + cached : 0
+            if (result <= 0 && this.bufferPercent > 0 && duration > 0) {
+                result = Math.round(duration * this.bufferPercent / 100)
+            }
+            if (duration > 0 && result > duration) {
+                result = duration
+            }
+            return result
+        } catch (e) {
+            return 0
+        }
     }
 
     getPlayerState(): PlayerState {
-        MediaLogger.i(TAG, ">> currentState: " + this.currentState)
+        MediaLogger.d(TAG, ">> currentState: " + this.currentState)
         return this.currentState
     }
 
@@ -425,156 +563,123 @@ export class IjkPlayerImpl implements IPlayer, IIjk {
     }
 
     setSurface(surfaceId: string): void {
-        throw new Error("The ijkPlayer is not support, user bindXComponent instead!")
+        MediaLogger.attentionW(TAG, "The ijkPlayer does not support setSurface, use bindXComponent instead!")
     }
 
     bindXComponent(controller: XComponentController, loadContext: object): void {
+        this.surfaceContext = loadContext
         if (!this.isSetupListener) {
             this.initIjk(loadContext)
         }
     }
 
     addOnPreparedListener(listener: () => void): IPlayer {
-        this.preparedListeners.push(listener)
+        this.preparedListeners.add(listener)
         return this
     }
 
     removeOnPreparedListener(listener: () => void): IPlayer {
-        let index = this.preparedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.preparedListeners.splice(index, 1)
-        }
+        this.preparedListeners.remove(listener)
         return this
     }
 
     addOnCompletionListener(listener: () => void): IPlayer {
-        this.completedListeners.push(listener)
+        this.completedListeners.add(listener)
         return this
     }
 
     removeOnCompletionListener(listener: () => void): IPlayer {
-        let index = this.completedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.completedListeners.splice(index, 1)
-        }
+        this.completedListeners.remove(listener)
         return this
     }
 
     addOnErrorListener(listener: (code: number, message: string) => void): IPlayer {
-        this.errorListeners.push(listener)
+        this.errorListeners.add(listener)
         return this
     }
 
     removeOnErrorListener(listener: (code: number, message: string) => void): IPlayer {
-        let index = this.errorListeners.indexOf(listener)
-        if (index >= 0) {
-            this.errorListeners.splice(index, 1)
-        }
+        this.errorListeners.remove(listener)
         return this
     }
 
     addOnProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        this.progressChangedListeners.push(listener)
+        this.progressChangedListeners.add(listener)
         return this
     }
 
     removeOnProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        let index = this.progressChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.progressChangedListeners.splice(index, 1)
-        }
+        this.progressChangedListeners.remove(listener)
         return this
     }
 
     addOnBufferProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        throw new Error("Not support for ijkplayer now.");
-        // this.bufferProgressChangedListeners.push(listener)
-        // return this
+        this.bufferProgressChangedListeners.add(listener)
+        return this
     }
 
     removeOnBufferProgressChangedListener(listener: (duration: number) => void): IPlayer {
-        let index = this.bufferProgressChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.bufferProgressChangedListeners.splice(index, 1)
-        }
+        this.bufferProgressChangedListeners.remove(listener)
         return this
     }
 
     addOnSeekChangedListener(listener: (duration: number) => void): IPlayer {
-        this.seekChangedListeners.push(listener)
+        this.seekChangedListeners.add(listener)
         return this
     }
 
     removeOnSeekChangedListener(listener: (duration: number) => void): IPlayer {
-        let index = this.seekChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.seekChangedListeners.splice(index, 1)
-        }
+        this.seekChangedListeners.remove(listener)
         return this
     }
 
     addOnVolumeChangedListener(listener: (volume: number) => void): IPlayer {
-        this.volumeChangedListeners.push(listener)
+        this.volumeChangedListeners.add(listener)
         return this
     }
 
     removeOnVolumeChangedListener(listener: (volume: number) => void): IPlayer {
-        let index = this.volumeChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.volumeChangedListeners.splice(index, 1)
-        }
+        this.volumeChangedListeners.remove(listener)
         return this
     }
 
     addOnStateChangedListener(listener: (state: PlayerState) => void): IPlayer {
-        this.stateChangedListeners.push(listener)
+        this.stateChangedListeners.add(listener)
         return this
     }
 
     removeOnStateChangedListener(listener: (state: PlayerState) => void): IPlayer {
-        let index = this.stateChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.stateChangedListeners.splice(index, 1)
-        }
+        this.stateChangedListeners.remove(listener)
         return this
     }
 
     addOnVideoSizeChangedListener(listener: (width: number, height: number) => void): IPlayer {
-        this.videoSizeChangedListeners.push(listener)
+        this.videoSizeChangedListeners.add(listener)
         return this
     }
 
     removeOnVideoSizeChangedListener(listener: (width: number, height: number) => void): IPlayer {
-        let index = this.videoSizeChangedListeners.indexOf(listener)
-        if (index >= 0) {
-            this.videoSizeChangedListeners.splice(index, 1)
-        }
+        this.videoSizeChangedListeners.remove(listener)
         return this
     }
 
     addOnRenderFirstFrameListener(listener: () => void): IPlayer {
-        this.renderFirstFrameListeners.push(listener)
+        this.renderFirstFrameListeners.add(listener)
         return this
     }
 
     removeOnRenderFirstFrameListener(listener: () => void): IPlayer {
-        let index = this.renderFirstFrameListeners.indexOf(listener)
-        if (index >= 0) {
-            this.renderFirstFrameListeners.splice(index, 1)
-        }
+        this.renderFirstFrameListeners.remove(listener)
         return this
     }
 
     addOnAudioFocusChangedListener(listener: (event: AudioFocusEvent) => void): IPlayer {
-        this.audioFocusChangeListener.push(listener)
+        this.audioFocusChangeListener.add(listener)
         return this
     }
 
     removeOnAudioFocusChangedListener(listener: (event: AudioFocusEvent) => void): IPlayer {
-        let index = this.audioFocusChangeListener.indexOf(listener)
-        if (index >= 0) {
-            this.audioFocusChangeListener.splice(index, 1)
-        }
+        this.audioFocusChangeListener.remove(listener)
         return this
     }
 }

@@ -1,6 +1,13 @@
 import { common, wantAgent } from '@kit.AbilityKit';
 import { CcPlayer } from '../CcPlayer';
-import { AvSessionCallback, IAvSession, MediaLogger, MediaSource, PlayerState } from '@seagazer/ccplayer-base';
+import {
+    AvSessionCallback,
+    IAvSession,
+    MediaLogger,
+    MediaSource,
+    PlatformSupport,
+    PlayerState
+} from '@seagazer/ccplayer-base';
 import { avSession } from '@kit.AVSessionKit';
 
 const TAG = "[AvSessionManager]"
@@ -24,23 +31,33 @@ export class AvSessionManager implements IAvSession {
     }
 
     private stateChangedListener = (state: PlayerState) => {
-        if (this.avSession) {
-            const avPlaybackState = this.createAvPlaybackState(state)
-            MediaLogger.d(TAG, "state changed refresh av state " + JSON.stringify(avPlaybackState))
-            this.avSession.setAVPlaybackState(avPlaybackState)
-        }
+        this.refreshPlaybackState(state)
     }
     private seekChangedListener = (position: number) => {
-        if (this.avSession) {
-            MediaLogger.d(TAG, "seek changed refresh av state")
-            this.avSession.setAVPlaybackState({
-                state: avSession.PlaybackState.PLAYBACK_STATE_PLAY,
-                position: {
-                    elapsedTime: position,
-                    updateTime: new Date().getTime()
-                },
-                duration: this.player.getDuration()
+        // The state must be the real state of the player, otherwise the control center will show
+        // playing state after seeking while the player is paused.
+        this.refreshPlaybackState(this.player.getPlayerState())
+    }
+
+    /**
+     * Refresh the playback state to the av session, it can be called when the state of the player
+     * which is not driven by a state changed callback is changed, for example the speed, loop mode
+     * and volume.
+     * @param state The state to report, the current state of the player is used when it is undefined.
+     */
+    refreshPlaybackState(state?: PlayerState): void {
+        if (!this.avSession) {
+            return
+        }
+        const currentState = state ?? this.player.getPlayerState()
+        const avPlaybackState = this.createAvPlaybackState(currentState)
+        MediaLogger.d(TAG, "refresh av state " + JSON.stringify(avPlaybackState))
+        try {
+            this.avSession.setAVPlaybackState(avPlaybackState).catch((e: Error) => {
+                MediaLogger.attentionE(TAG, "setAVPlaybackState error= " + JSON.stringify(e))
             })
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "setAVPlaybackState error= " + JSON.stringify(e))
         }
     }
 
@@ -93,8 +110,8 @@ export class AvSessionManager implements IAvSession {
             return
         }
         try {
-            // Unregister all the action listeners, include the playNext/playPrevious which are
-            // missed before, otherwise the session will hold the callbacks after release.
+            // Unregister all the action listeners, include the setSpeed/setLoopMode/setTargetLoopMode
+            // and playNext/playPrevious, otherwise the session will hold the callbacks after release.
             session.off("play")
             session.off("pause")
             session.off("seek")
@@ -102,12 +119,27 @@ export class AvSessionManager implements IAvSession {
             session.off("rewind")
             session.off("playNext")
             session.off("playPrevious")
+            session.off("setSpeed")
+            session.off("setLoopMode")
+            session.off("setTargetLoopMode")
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "release session listeners error: " + JSON.stringify(e))
+        }
+        try {
             await session.setAVMetadata({ assetId: "" })
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "clear session metadata error: " + JSON.stringify(e))
+        }
+        try {
             await session.deactivate()
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "deactivate session error: " + JSON.stringify(e))
+        }
+        try {
             await session.destroy()
             MediaLogger.d(TAG, "release session success")
         } catch (e) {
-            MediaLogger.attentionE(TAG, "release session error= " + JSON.stringify(e))
+            MediaLogger.attentionE(TAG, "destroy session error: " + JSON.stringify(e))
         }
     }
 
@@ -120,7 +152,13 @@ export class AvSessionManager implements IAvSession {
                 duration: this.player.getDuration()
             }
             MediaLogger.d(TAG, "set meta data= " + JSON.stringify(data))
-            this.avSession.setAVMetadata(data)
+            try {
+                this.avSession.setAVMetadata(data).catch((e: Error) => {
+                    MediaLogger.attentionE(TAG, "setAVMetadata error= " + JSON.stringify(e))
+                })
+            } catch (e) {
+                MediaLogger.attentionE(TAG, "setAVMetadata error= " + JSON.stringify(e))
+            }
         }
     }
 
@@ -128,7 +166,41 @@ export class AvSessionManager implements IAvSession {
         if (this.avSession) {
             MediaLogger.i(TAG, "bind session")
             this.setupActionListener()
+            if (PlatformSupport.atLeast(26)) {
+                await this.declareMediaCenterControls()
+            }
             await this.avSession.activate()
+        }
+    }
+
+    private async declareMediaCenterControls(): Promise<void> {
+        if (!this.avSession) {
+            return
+        }
+        try {
+            const controls: Array<avSession.AVMediaCenterControlType> =
+                ['playNext', 'playPrevious', 'fastForward', 'rewind', 'setSpeed', 'setLoopMode']
+            await this.avSession.setMediaCenterControlType(controls)
+        } catch (e) {
+            MediaLogger.attentionW(TAG, "setMediaCenterControlType error= " + JSON.stringify(e))
+        }
+    }
+
+    /**
+     * Sync the background play switch of the app to the av session on API 24+.
+     * @param enable True to enable background play, false to disable.
+     */
+    async setBackgroundPlayMode(enable: boolean): Promise<void> {
+        if (!this.avSession || !PlatformSupport.atLeast(24)) {
+            return
+        }
+        try {
+            const mode = enable ? avSession.BackgroundPlayMode.ENABLE_BACKGROUND_PLAY :
+                avSession.BackgroundPlayMode.DISABLE_BACKGROUND_PLAY
+            await this.avSession.setBackgroundPlayMode(mode)
+            MediaLogger.d(TAG, "set background play mode= " + mode)
+        } catch (e) {
+            MediaLogger.attentionW(TAG, "setBackgroundPlayMode error= " + JSON.stringify(e))
         }
     }
 
@@ -159,6 +231,7 @@ export class AvSessionManager implements IAvSession {
                 avState = avSession.PlaybackState.PLAYBACK_STATE_BUFFERING
                 break
         }
+        const volume = this.player.getVolume()
         const result: avSession.AVPlaybackState = {
             state: avState,
             position: {
@@ -169,7 +242,10 @@ export class AvSessionManager implements IAvSession {
             speed: this.player.getPlaySpeed(),
             // The buffered duration makes the progress bar of the control center show the buffer range.
             bufferedTime: this.player.getBufferPosition(),
-            loopMode: this.player.isLooper() ? avSession.LoopMode.LOOP_MODE_SINGLE : avSession.LoopMode.LOOP_MODE_SEQUENCE
+            loopMode: this.player.isLooper() ? avSession.LoopMode.LOOP_MODE_SINGLE : avSession.LoopMode.LOOP_MODE_SEQUENCE,
+            volume: volume,
+            maxVolume: 1,
+            muted: volume <= 0
         }
         let videoWidth = this.player.getVideoWidth()
         let videoHeight = this.player.getVideoHeight()
@@ -180,8 +256,15 @@ export class AvSessionManager implements IAvSession {
         return result
     }
 
+    private handleLoopMode(mode: avSession.LoopMode) {
+        this.player.setLooper(mode === avSession.LoopMode.LOOP_MODE_SINGLE)
+    }
+
     private setupActionListener() {
-        if (this.avSession) {
+        if (!this.avSession) {
+            return
+        }
+        try {
             this.avSession.on('play', () => {
                 this.player.start()
             })
@@ -213,6 +296,17 @@ export class AvSessionManager implements IAvSession {
                     callback.onPrevious()
                 })
             })
+            this.avSession.on('setSpeed', (speed: number) => {
+                this.player.setPlaySpeed(speed)
+            })
+            this.avSession.on('setLoopMode', (mode: avSession.LoopMode) => {
+                this.handleLoopMode(mode)
+            })
+            this.avSession.on('setTargetLoopMode', (mode: avSession.LoopMode) => {
+                this.handleLoopMode(mode)
+            })
+        } catch (e) {
+            MediaLogger.attentionE(TAG, "setup action listener error: " + JSON.stringify(e))
         }
     }
 }

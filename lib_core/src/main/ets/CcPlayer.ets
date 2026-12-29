@@ -13,6 +13,7 @@ import {
     IMediaExt,
     IPip,
     IPlayer,
+    IPlayerAsync,
     IPlayerCapability,
     MediaLogger,
     MediaSource,
@@ -22,8 +23,12 @@ import {
 import { common, wantAgent } from '@kit.AbilityKit';
 import { media } from '@kit.MediaKit';
 import { avSession } from '@kit.AVSessionKit';
+import { SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
 
 const TAG = '[CcPlayer]'
+
+interface CapabilityPlayer extends IPlayer, IPlayerCapability {
+}
 
 /**
  * The player for audio or video.
@@ -31,15 +36,17 @@ const TAG = '[CcPlayer]'
  * Author: Seagazer
  * Date: 2022/8/17
  */
-export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCapability {
+export class CcPlayer implements IPlayer, IPlayerAsync, IAvSession, IPip, IMediaExt, IPlayerCapability {
     private player: IPlayer
     private context: Context
     private isBackgroundPlay = false
     private isReleased = false
+    private releaseTask?: Promise<void> = undefined
     private audioFocusStrategy: AudioFocusStrategy = AudioFocusStrategy.AUTO
     private isDefaultAudioFocusListenerAdded = false
     private playSpeed: number = 1.0
     private isLoop: boolean = false
+    private volume: number = 1.0
     private videoWidth: number = 0
     private videoHeight: number = 0
     private gestureChannel: GestureLiveData = new GestureLiveData()
@@ -183,6 +190,20 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
         this.player.stop()
     }
 
+    async stopAsync(): Promise<void> {
+        let state = this.getPlayerState()
+        if (state === PlayerState.STATE_STOPPED) {
+            MediaLogger.attentionW(TAG, 'current state is already stopped!')
+            return
+        }
+        const asyncPlayer = this.player as IPlayerAsync
+        if (typeof asyncPlayer.stopAsync === 'function') {
+            await asyncPlayer.stopAsync()
+        } else {
+            this.player.stop()
+        }
+    }
+
     reset() {
         let state = this.getPlayerState()
         if (state === PlayerState.STATE_IDLE) {
@@ -190,6 +211,20 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
             return
         }
         this.player.reset()
+    }
+
+    async resetAsync(): Promise<void> {
+        let state = this.getPlayerState()
+        if (state === PlayerState.STATE_IDLE) {
+            MediaLogger.attentionW(TAG, 'current state is already idle!')
+            return
+        }
+        const asyncPlayer = this.player as IPlayerAsync
+        if (typeof asyncPlayer.resetAsync === 'function') {
+            await asyncPlayer.resetAsync()
+        } else {
+            this.player.reset()
+        }
     }
 
     /**
@@ -206,19 +241,53 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
             MediaLogger.attentionW(TAG, 'the player is already released!')
             return
         }
-        this.isReleased = true
-        await this.disablePip()
-        if (this.isBackgroundPlay && this.context) {
-            let stopped = await BackgroundPlayManager.stopBackground(this.context)
-            MediaLogger.d(TAG, 'stop background play= ' + stopped)
-            this.isBackgroundPlay = false
+        if (this.releaseTask) {
+            return this.releaseTask
         }
-        if (this.avSessionManager) {
-            await this.avSessionManager.release()
-            this.avSessionManager = undefined
+        this.releaseTask = this.doReleaseAsync()
+        try {
+            await this.releaseTask
+            this.isReleased = true
+        } finally {
+            this.releaseTask = undefined
         }
-        this.detachDefaultAudioFocusListener()
-        this.player.removeOnVideoSizeChangedListener(this.videoSizeChangedListener)
+    }
+
+    private async doReleaseAsync(): Promise<void> {
+        let hasError = false
+        try {
+            await this.disablePip()
+        } catch (e) {
+            hasError = true
+            MediaLogger.attentionE(TAG, 'disable pip during release error= ' + JSON.stringify(e))
+        }
+        try {
+            if (this.isBackgroundPlay && this.context) {
+                let stopped = await BackgroundPlayManager.stopBackground(this.context)
+                MediaLogger.d(TAG, 'stop background play= ' + stopped)
+                this.isBackgroundPlay = false
+            }
+        } catch (e) {
+            hasError = true
+            MediaLogger.attentionE(TAG, 'stop background during release error= ' + JSON.stringify(e))
+        }
+        try {
+            if (this.avSessionManager) {
+                const manager = this.avSessionManager
+                this.avSessionManager = undefined
+                await manager.release()
+            }
+        } catch (e) {
+            hasError = true
+            MediaLogger.attentionE(TAG, 'release av session during release error= ' + JSON.stringify(e))
+        }
+        try {
+            this.detachDefaultAudioFocusListener()
+            this.player.removeOnVideoSizeChangedListener(this.videoSizeChangedListener)
+        } catch (e) {
+            hasError = true
+            MediaLogger.attentionE(TAG, 'detach listeners during release error= ' + JSON.stringify(e))
+        }
         this.onMediaChangedListeners = []
         this.xComponentController = undefined
         this.pipManager = undefined
@@ -226,7 +295,22 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
         this.videoHeight = 0
         this.playSpeed = 1.0
         this.isLoop = false
-        this.player.release()
+        this.volume = 1.0
+        try {
+            const asyncPlayer = this.player as IPlayerAsync
+            if (typeof asyncPlayer.releaseAsync === 'function') {
+                await asyncPlayer.releaseAsync()
+            } else {
+                this.player.release()
+            }
+        } catch (e) {
+            hasError = true
+            MediaLogger.attentionE(TAG, 'release player during release error= ' + JSON.stringify(e))
+        }
+        if (hasError) {
+            // Keep the released state false so the caller can retry the cleanup.
+            throw new Error('release player failed')
+        }
     }
 
     /**
@@ -262,10 +346,17 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
     setLooper(isLoop: boolean) {
         this.isLoop = isLoop
         this.player.setLooper(isLoop)
+        this.avSessionManager?.refreshPlaybackState()
     }
 
     setVolume(vol: number) {
+        this.volume = vol
         this.player.setVolume(vol)
+        this.avSessionManager?.refreshPlaybackState()
+    }
+
+    getVolume(): number {
+        return this.volume
     }
 
     setPlaySpeed(speed: number | media.PlaybackSpeed): void {
@@ -273,6 +364,7 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
         // speed to show the fast forward state in the control center.
         this.playSpeed = speed as number
         this.player.setPlaySpeed(speed)
+        this.avSessionManager?.refreshPlaybackState()
     }
 
     getPlaySpeed(): number {
@@ -304,6 +396,10 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
     isFeatureSupported(feature: PlayerFeature): boolean {
         if (this.player instanceof AvPlayerImpl) {
             return this.player.isFeatureSupported(feature)
+        }
+        const capability = this.player as CapabilityPlayer
+        if (typeof capability.isFeatureSupported === 'function') {
+            return capability.isFeatureSupported(feature)
         }
         return false
     }
@@ -467,7 +563,7 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
         agentInfo: wantAgent.WantAgentInfo) {
         this.agentInfo = agentInfo
         this.checkAvSessionManagerNotNull()
-        this.avSessionManager!.bindAvSession(context, sessionName, type, agentInfo)
+        await this.avSessionManager!.bindAvSession(context, sessionName, type, agentInfo)
     }
 
     addAvSessionCallback(callback: AvSessionCallback) {
@@ -509,6 +605,9 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
         }
         if (result) {
             this.isBackgroundPlay = enable
+            if (this.avSessionManager) {
+                await this.avSessionManager.setBackgroundPlayMode(enable)
+            }
         }
         return result
     }
@@ -547,6 +646,7 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
         return this.pipManager!.canUsePip()
     }
 
+    @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP] })
     async enablePip(navigationId: string, pipType: PiPWindow.PiPTemplateType = PiPWindow.PiPTemplateType.VIDEO_PLAY): Promise<void> {
         this.checkPipManagerNotNull()
         await this.pipManager!.enablePip(navigationId, pipType)
@@ -567,6 +667,13 @@ export class CcPlayer implements IPlayer, IAvSession, IPip, IMediaExt, IPlayerCa
     async stopPip() {
         this.checkPipManagerNotNull()
         await this.pipManager!.stopPip()
+    }
+
+    async isPipActive(): Promise<boolean> {
+        if (!this.pipManager) {
+            return false
+        }
+        return this.pipManager.isPipActive()
     }
 
     addOnPipStateChangedListener(listener: (state: PiPWindow.PiPState, reason: string) => void): void {

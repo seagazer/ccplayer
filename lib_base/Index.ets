@@ -1,5 +1,7 @@
 export { IPlayer } from './src/main/ets/interface/IPlayer'
 
+export { IPlayerAsync } from './src/main/ets/interface/IPlayerAsync'
+
 export { IAvSession } from './src/main/ets/interface/IAvSession'
 
 export { IPip } from './src/main/ets/interface/IPip'
@@ -29,6 +31,8 @@ export { PlayerState } from './src/main/ets/base/player/PlayerState'
 export { timeToString } from './src/main/ets/base/Extensions'
 
 export { AspectRatio } from './src/main/ets/base/view/AspectRatio'
+
+export { SurfaceSize, calculateSurfaceSize } from './src/main/ets/base/view/AspectRatioCalculator'
 
 export { GestureAreaConfig } from './src/main/ets/base/view/GestureAreaConfig'
 

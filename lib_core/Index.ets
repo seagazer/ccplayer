@@ -32,6 +32,10 @@ export { MediaLogger } from '@seagazer/ccplayer-base'
 
 export { IPlayer } from '@seagazer/ccplayer-base'
 
+export { IPlayerAsync } from '@seagazer/ccplayer-base'
+
+export { calculateSurfaceSize, SurfaceSize } from '@seagazer/ccplayer-base'
+
 export { AudioFocusEvent } from '@seagazer/ccplayer-base'
 
 export { AudioFocusStrategy } from '@seagazer/ccplayer-base'

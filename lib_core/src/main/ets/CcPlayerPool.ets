@@ -95,16 +95,16 @@ export class CcPlayerPool {
 
         try {
             if (innerPlayer.isPlaying()) {
-                await innerPlayer.stop()
+                await innerPlayer.stopAsync()
             }
-            await innerPlayer.reset()
+            await innerPlayer.resetAsync()
             this.idleCache.push(innerPlayer)
             MediaLogger.d(TAG, "recycle the player= " + innerPlayer.id)
             await this.checkSize()
         } catch (e) {
             MediaLogger.attentionE(TAG, "recycle player error= " + JSON.stringify(e))
             try {
-                await innerPlayer.release()
+                await innerPlayer.releaseAsync()
             } catch (releaseErr) {
                 MediaLogger.attentionE(TAG, "release failed during recycle error= " + JSON.stringify(releaseErr))
             }
@@ -119,7 +119,7 @@ export class CcPlayerPool {
             for (let i = 0; i < recycleSize; i++) {
                 const player = this.idleCache.shift()
                 if (player) {
-                    await player.release()
+                    await player.releaseAsync()
                     MediaLogger.d(TAG, "recycle the player= " + player.id)
                 }
             }
@@ -129,19 +129,30 @@ export class CcPlayerPool {
 
     /**
      * Destroy the pool. All the players will be released and recycle, call this method when app is destroy.
+     * The players are released serially and the returned promise resolves after all of them released.
      */
-    public destroy() {
+    public async destroy(): Promise<void> {
         MediaLogger.d(TAG, "clear the pool")
-        this.idleCache.forEach((player) => {
-            player.release()
-        })
-        this.runningCache.forEach((player) => {
-            player.release()
-        })
+        const idlePlayers = this.idleCache
+        const runningPlayers = this.runningCache
         this.idleCache = []
         this.runningCache = []
         this.createCount = 0
         CcPlayerPool.sInstance = undefined
+        for (const player of idlePlayers) {
+            try {
+                await player.releaseAsync()
+            } catch (e) {
+                MediaLogger.attentionE(TAG, "destroy idle player error= " + JSON.stringify(e))
+            }
+        }
+        for (const player of runningPlayers) {
+            try {
+                await player.releaseAsync()
+            } catch (e) {
+                MediaLogger.attentionE(TAG, "destroy running player error= " + JSON.stringify(e))
+            }
+        }
     }
 }
 

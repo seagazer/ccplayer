@@ -1,4 +1,13 @@
-import { AudioFocusEvent, IJK, IPlayer, MediaSource, PlayerState } from '@seagazer/ccplayer-base';
+import {
+    AudioFocusEvent,
+    IJK,
+    IPlayer,
+    IPlayerAsync,
+    IPlayerCapability,
+    MediaSource,
+    PlayerFeature,
+    PlayerState
+} from '@seagazer/ccplayer-base';
 import media from '@ohos.multimedia.media';
 import { IjkPlayerImpl } from './impl/IjkPlayerImpl';
 import { IIjk } from './interface/IIjk';
@@ -9,7 +18,7 @@ import { IIjk } from './interface/IIjk';
  * Author: Seagazer
  * Date: 2025/8/2
  */
-export class IjkPlayer implements IPlayer, IIjk {
+export class IjkPlayer implements IPlayer, IPlayerAsync, IPlayerCapability, IIjk {
     private player: IjkPlayerImpl
 
     constructor() {
@@ -54,6 +63,22 @@ export class IjkPlayer implements IPlayer, IIjk {
 
     release(): void {
         this.player.release()
+    }
+
+    async stopAsync(): Promise<void> {
+        this.player.stop()
+    }
+
+    async resetAsync(): Promise<void> {
+        this.player.reset()
+    }
+
+    async releaseAsync(): Promise<void> {
+        this.player.release()
+    }
+
+    isFeatureSupported(feature: PlayerFeature): boolean {
+        return this.player.isFeatureSupported(feature)
     }
 
     seekTo(position: number): void {

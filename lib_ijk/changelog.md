@@ -1,3 +1,14 @@
+# 1.0.8
+- 更新 `@seagazer/ccplayer-base` 至 1.0.4，实现 `IPlayerAsync` 与 `IPlayerCapability`（`isFeatureSupported` 统一返回 `false`）
+- 修复 `setOption()` 同分类多选项互相覆盖的问题，改为二维存储并在初始化/重建时重新应用
+- 监听器改用 `ListenerRegistry` 去重；`release()` 清空监听与状态
+- `getBufferPosition()` 返回有效缓冲位置（不可得时返回 0）；`addOnBufferProgressChangedListener()` 不再抛异常
+- `setSurface()` 改为告警降级，不再抛异常；异常回调去重，非网络源进入 `STATE_ERROR` 且只上报一次
+- `onInfo` 10000/10001/10002 映射缓冲开始/结束/更新状态；缓冲进度由百分比换算为时长
+- `startTo()` 记住待执行 seek，在 `onPrepared()` 后执行；重建 native 时重新应用上下文、options 与消息监听
+- 修复 `audioInterrupt` 将 DUCK/UNDUCK 误映射为焦点丢失/获取的问题
+- 降低高频日志级别
+
 # 1.0.7
 - 更新@seagazer/ccplayer-base至1.0.3，跟随 ccplayer 1.3.4 的音频焦点策略、监听注册表与能力查询基座
 - 本插件不提供字幕、多轨、超分等能力，CcPlayer.isFeatureSupported 对 IjkPlayer 统一返回 false

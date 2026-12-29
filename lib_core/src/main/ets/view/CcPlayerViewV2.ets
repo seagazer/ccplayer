@@ -6,6 +6,12 @@ import { PlayerType } from '../common/PlayerType';
 import { PlayerViewLogic } from './PlayerViewLogic';
 
 const TAG = "[CcPlayerViewV2]"
+let sXComponentSequence = 0
+
+function createXComponentId(): string {
+    sXComponentSequence++
+    return "ccplayer_v2_" + new Date().getTime() + "_" + sXComponentSequence
+}
 
 /**
  * A component to play video, you can control media player with gesture and change the aspect ratio of the picture.
@@ -120,10 +126,12 @@ export struct CcPlayerViewV2 {
     private controller = new XComponentController()
     private surfaceId: string = ""
     private playerViewLogic: PlayerViewLogic | null = null
+    private avPlayerXComponentId: string = createXComponentId()
     @Local surfaceWidth: number = 0
     @Local surfaceHeight: number = 0
     @Local isShowSurface: boolean = false
     @Local pipState: string = ''
+    @Local playerType: PlayerType = PlayerType.AVPLAYER
 
     /**
      * Get the gesture channel bound to the player, so that the multiple players in the same page
@@ -187,9 +195,18 @@ export struct CcPlayerViewV2 {
         this.getPlayerViewLogic().onAspectRatioChanged()
     }
 
+    @Monitor("player")
+    onPlayerChanged(): void {
+        if (this.playerViewLogic !== null) {
+            this.playerViewLogic.rebindPlayer(this.player)
+            this.playerType = this.playerViewLogic.getPlayerType()
+        }
+    }
+
     aboutToAppear(): void {
         this.getPlayerViewLogic().aboutToAppear(this.isSupportGesture)
         this.getPlayerViewLogic().setCustomAspectRatioValue(this.customAspectRatioValue)
+        this.playerType = this.getPlayerViewLogic().getPlayerType()
     }
 
     aboutToDisappear(): void {
@@ -198,7 +215,7 @@ export struct CcPlayerViewV2 {
 
     build() {
         Stack() {
-            if (this.getPlayerViewLogic().getPlayerType() === PlayerType.IJKPLAYER) {
+            if (this.playerType === PlayerType.IJKPLAYER) {
                 XComponent({
                     controller: this.controller,
                     type: this.renderType,
@@ -220,9 +237,9 @@ export struct CcPlayerViewV2 {
                         }
                     })
                     .visibility(this.isShowSurface ? Visibility.Visible : Visibility.Hidden)
-            } else if (this.getPlayerViewLogic().getPlayerType() === PlayerType.AVPLAYER) {
+            } else if (this.playerType === PlayerType.AVPLAYER) {
                 XComponent({
-                    id: "ccplayer" + new Date().getTime(),
+                    id: this.avPlayerXComponentId,
                     controller: this.controller,
                     type: this.renderType
                 })

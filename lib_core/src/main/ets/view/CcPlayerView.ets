@@ -6,6 +6,12 @@ import { PlayerType } from '../common/PlayerType';
 import { PlayerViewLogic } from './PlayerViewLogic';
 
 const TAG = "[CcPlayerView]"
+let sXComponentSequence = 0
+
+function createXComponentId(): string {
+    sXComponentSequence++
+    return "ccplayer_" + new Date().getTime() + "_" + sXComponentSequence
+}
 
 /**
  * A component to play video, you can control media player with gesture and change the aspect ratio of the picture.
@@ -120,10 +126,12 @@ export struct CcPlayerView {
     private controller = new XComponentController()
     private surfaceId: string = ""
     private playerViewLogic: PlayerViewLogic | null = null
+    private avPlayerXComponentId: string = createXComponentId()
     @State surfaceWidth: number = 0
     @State surfaceHeight: number = 0
     @State isShowSurface: boolean = false
     @State pipState: string = ''
+    @State playerType: PlayerType = PlayerType.AVPLAYER
 
     private getPlayerViewLogic(): PlayerViewLogic {
         if (this.playerViewLogic === null) {
@@ -185,18 +193,43 @@ export struct CcPlayerView {
         this.getPlayerViewLogic().onAspectRatioChanged()
     }
 
+    /**
+     * Sync the player instance when it is changed by the parent component.
+     */
+    private syncPlayerIfChanged(): void {
+        if (!this.player) {
+            return
+        }
+        const logic = this.getPlayerViewLogic()
+        if (logic.getPlayer() !== this.player) {
+            logic.rebindPlayer(this.player)
+        }
+        const type = logic.getPlayerType()
+        if (this.playerType !== type) {
+            this.playerType = type
+        }
+    }
+
     aboutToAppear(): void {
         this.getPlayerViewLogic().aboutToAppear(this.isSupportGesture)
         this.getPlayerViewLogic().setCustomAspectRatioValue(this.customAspectRatioValue)
+        this.playerType = this.getPlayerViewLogic().getPlayerType()
     }
 
     aboutToDisappear(): void {
         this.getPlayerViewLogic().aboutToDisappear()
     }
 
+    aboutToReuse(params: Record<string, Object>): void {
+        if (params && params.player && params.player !== this.player) {
+            this.player = params.player as CcPlayer
+            this.syncPlayerIfChanged()
+        }
+    }
+
     build() {
         Stack() {
-            if (this.getPlayerViewLogic().getPlayerType() === PlayerType.IJKPLAYER) {
+            if (this.playerType === PlayerType.IJKPLAYER) {
                 XComponent({
                     controller: this.controller,
                     type: this.renderType,
@@ -218,9 +251,9 @@ export struct CcPlayerView {
                         }
                     })
                     .visibility(this.isShowSurface ? Visibility.Visible : Visibility.Hidden)
-            } else if (this.getPlayerViewLogic().getPlayerType() === PlayerType.AVPLAYER) {
+            } else if (this.playerType === PlayerType.AVPLAYER) {
                 XComponent({
-                    id: "ccplayer" + new Date().getTime(),
+                    id: this.avPlayerXComponentId,
                     controller: this.controller,
                     type: this.renderType
                 })
@@ -256,6 +289,7 @@ export struct CcPlayerView {
         .width('100%')
         .height('100%')
         .onSizeChange((_, newSize) => {
+            this.syncPlayerIfChanged()
             this.getPlayerViewLogic().onSizeChange(newSize.width as number, newSize.height as number)
         })
         .alignContent(Alignment.Center)

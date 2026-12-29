@@ -25,10 +25,34 @@ export class PlatformSupport {
 
     /**
      * Check the current device api version is greater than or equals the given one.
+     *
+     * On API 26+ devices the check is delegated to {@link deviceInfo.apiAvailable} with the
+     * version literal, and on the old devices the sdkApiVersion is used directly.
      * @param api The api version to check.
      */
     static atLeast(api: number): boolean {
-        return PlatformSupport.apiVersion() >= api
+        const sdk = PlatformSupport.apiVersion()
+        if (api < 26) {
+            return sdk >= api
+        }
+        if (sdk < 26) {
+            return false
+        }
+        if (api === 26) {
+            return PlatformSupport.isApi26OrAbove()
+        }
+        return sdk >= api
+    }
+
+    /**
+     * Check the api 26 capability at runtime with the apiAvailable version literal.
+     */
+    private static isApi26OrAbove(): boolean {
+        try {
+            return deviceInfo.apiAvailable('26.0.0')
+        } catch (e) {
+            return PlatformSupport.apiVersion() >= 26
+        }
     }
 
     /**
