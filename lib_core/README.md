@@ -259,8 +259,8 @@ ohpm install @seagazer/ccplayer
   | W_16_9  | 16:9 宽屏        |
   | W_4_3   | 4:3              |
   | W_21_9  | 21:9 宽屏        |
-  | STRETCH | 拉伸填充（忽略宽高比铺满 View）  |
-  | FILL    | 保持比例铺满（超出裁切）         |
+  | STRETCH | 保持比例裁切填充 |
+  | FILL    | 拉伸填充         |
   | CUSTOM  | 自定义画面比例   |
 
 - AudioFocusEvent 音频焦点变更事件  

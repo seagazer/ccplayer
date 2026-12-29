@@ -1,12 +1,11 @@
 # 1.0.4
 
 - 新增 `IPlayerAsync` 接口，提供可选的异步生命周期 `stopAsync()` / `resetAsync()` / `releaseAsync()`，不破坏已有 `IPlayer` 实现
-- 新增 `AspectRatioCalculator` 模块，导出 `calculateSurfaceSize()` 与 `SurfaceSize`，统一画面比例计算：`AUTO`/固定比例/`CUSTOM` 为 contain，`FILL` 为 cover（保持比例裁切），`STRETCH` 为拉伸铺满
+- 新增 `AspectRatioCalculator` 模块，导出 `calculateSurfaceSize()` 与 `SurfaceSize`，计算逻辑与 v1.3.4 保持一致（`FILL` 铺满 view，`STRETCH` 沿用原公式，其余为 contain）
 - `PlatformSupport.atLeast()` 在 API 26+ 设备上优先使用 `deviceInfo.apiAvailable('26.0.0')` 判断，旧设备回退 `sdkApiVersion`
 - `MediaSource` 新增 `filePath`、`fdOffset`、`fdLength`、`prepareForUse(context)`，支持释放后重新打开文件描述符/rawfile；`release()` 保持幂等
 - `MediaSourceFactory.createFile()` 记录文件路径，配合 `prepareForUse()` 支持同一媒体源重复播放
 - `IPip` 新增 `isPipActive()` 接口（API 23+）
-- 明确 `AspectRatio.FILL` 与 `AspectRatio.STRETCH` 的语义注释
 
 # 1.0.3
 

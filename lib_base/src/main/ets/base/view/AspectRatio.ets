@@ -30,12 +30,12 @@ export enum AspectRatio {
     W_21_9,
 
     /**
-     * Stretch to fill view size (ignore the aspect ratio of the video)
+     * Stretch to fill view size
      */
     STRETCH,
 
     /**
-     * Keep video aspectRatio and fill view size (the overflow part is cropped)
+     * Keep video aspectRatio and fill view size
      */
     FILL,
 }

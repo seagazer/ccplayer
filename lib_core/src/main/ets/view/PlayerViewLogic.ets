@@ -82,8 +82,9 @@ export class PlayerViewLogic {
         this.videoWidth = width
         this.videoHeight = height
         MediaLogger.d(this.tag, "video size is " + width + " * " + height)
-        // Recalculate for AUTO/FILL/STRETCH when the real video size becomes known or changed.
-        this.onAspectRatioChanged()
+        if (this.getAspectRatio() === AspectRatio.AUTO || this.getAspectRatio() === AspectRatio.STRETCH) {
+            this.onAspectRatioChanged()
+        }
     }
 
     private renderFirstFrameListener = (): void => {
@@ -277,7 +278,9 @@ export class PlayerViewLogic {
         }
         this.setSurfaceSize(this.viewWidth, this.viewHeight)
         MediaLogger.d(this.tag, "The player view default size is: " + this.viewWidth + " x " + this.viewHeight)
-        this.onAspectRatioChanged()
+        if (this.getAspectRatio() !== AspectRatio.FILL) {
+            this.onAspectRatioChanged()
+        }
         this.gestureHandler?.setViewSize(this.viewWidth, this.viewHeight)
         return true
     }

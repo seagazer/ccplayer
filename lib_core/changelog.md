@@ -13,7 +13,7 @@
 - `setLooper()` 增加状态守卫与异常捕获，prepared/playing/paused/completed 状态自动应用
 - 播控中心：seek 按真实播放状态上报；`setPlaySpeed()` / `setLooper()` / `setVolume()` 后刷新状态；注册 `setSpeed` / `setLoopMode` / `setTargetLoopMode` 命令；API 24+ 同步 `setBackgroundPlayMode()`；API 26 声明 `setMediaCenterControlType()`；`AVPlaybackState` 补齐 `volume` / `maxVolume` / `muted`
 - 修复 `CcPlayer.bindAvSession()` 未等待内部绑定完成的问题
-- 统一 AspectRatio 语义：`FILL` 保持比例铺满并裁切，`STRETCH` 拉伸铺满 view；`PlayerViewLogic` 在尺寸/视频尺寸变化时重算
+- 抽出 `calculateSurfaceSize()` 统一画面尺寸计算，保持 v1.3.4 的 `FILL`/`STRETCH` 行为不变，并补充五组比例单测
 - 新增 `CcPlayerView` / `CcPlayerViewV2` 播放器换绑处理（V2 通过 `@Monitor("player")` 自动重绑监听与 Surface；V1 在页面复用/尺寸变化时同步）与唯一 XComponent id
 - `PipManager` 所有 `PiPWindow` 调用补充 `canIUse` 门禁；`startPip()` 失败时移除已添加监听并复位；新增 `isPipActive()`（API 23+）
 - `CcPlayer.isFeatureSupported()` 支持委托自定义 `IPlayerCapability` 实现；`IjkPlayer` 明确返回不支持
