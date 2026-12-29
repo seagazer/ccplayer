@@ -21,9 +21,9 @@ CcPlayer 是一个为 OpenHarmony和HarmonyOS Next 设计，支持音视频媒�
 - 支持IjkPlayer扩展插件（需要依赖@seagazer/ccplayer-ijk插件，仅支持网络媒体播放）
 
 ## 示例效果
-| 视频组件                                                                          | 音乐播放                                                                          | 播控中心                                                                          | PIP模式                                                                           |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| <img src="https://s21.ax1x.com/2025/02/19/pEQPjj1.png" width="180" height="360"/> | <img src="https://s21.ax1x.com/2025/02/19/pEQPzB6.png" width="180" height="360"/> | <img src="https://s21.ax1x.com/2025/02/19/pEQPXcR.png" width="180" height="360"/> | <img src="https://s21.ax1x.com/2025/02/19/pEQPxnx.png" width="180" height="360"/> |
+| 视频组件 | 音乐播放 | 自定义面板 | 列表预加载 | 画中画 |
+| --- | --- | --- | --- | --- |
+| <img src="https://github.com/seagazer/ccplayer/raw/main/img/sample_video.jpg" width="180"/> | <img src="https://github.com/seagazer/ccplayer/raw/main/img/sample_music.jpg" width="180"/> | <img src="https://github.com/seagazer/ccplayer/raw/main/img/sample_custom_overlay.jpg" width="180"/> | <img src="https://github.com/seagazer/ccplayer/raw/main/img/sample_page_player.jpg" width="180"/> | <img src="https://github.com/seagazer/ccplayer/raw/main/img/sample_pip.jpg" width="180"/> |
 
 ## 依赖方式
 
