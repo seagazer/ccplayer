@@ -324,8 +324,8 @@ export struct CcPlayerViewSampleV2 {
                             })
                     }
                     .width('100%')
-                    // 容器故意采用非 16:9 比例，便于看出 AUTO / FILL / STRETCH 的差异
-                    .aspectRatio(4 / 3)
+                    // 舞台采用 3:2 非标比例，与 21:9 / 16:9 / 4:3 / 1:1 均不重合，便于看出每种比例模式与 FILL / STRETCH 的差异
+                    .aspectRatio(3 / 2)
                     .borderRadius(AppRadius.card)
                     .clip(true)
                     .backgroundColor(AppColor.stage)
