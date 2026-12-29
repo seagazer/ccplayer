@@ -1,64 +1,90 @@
-import { CcPlayer, BaseOverlayConfig, BaseOverlayController } from "@seagazer/ccplayer";
-import { UIContext } from "@ohos.arkui.UIContext";
-import { BuilderNode } from "@kit.ArkUI";
-import { timeToString } from "../Extensions";
+import { BaseOverlayConfig, BaseOverlayController, CcPlayer } from '@seagazer/ccplayer';
+import { BuilderNode, FrameNode, UIContext } from '@kit.ArkUI';
+import { timeToString } from '../Extensions';
+import { AppColor, AppMotion } from '../common/Theme';
 
+const MAX_PROGRESS = 100
+const THUMB_SIZE = 14
+const TRACK_HEIGHT = 3
+const SLIDER_HEIGHT = 28
+
+/**
+ * 自定义控制面板示例：继承 BaseOverlayController 并搭配自定义 Builder，
+ * 通过 BuilderNode 手动驱动 UI 更新，实现自己的进度条与缓冲条。
+ */
 export class CustomControlOverlay extends BaseOverlayController<ControlOverlayConfig> {
-    private overlayView: WrappedBuilder<[ControlOverlayConfig]> = wrapBuilder(controlOverlay);
+    private overlayView: WrappedBuilder<[ControlOverlayConfig]> = wrapBuilder(controlOverlay)
     private preparedListener = () => {
-        this.config!.totalDuration = this.config!.player.getDuration();
+        this.config!.totalDuration = this.config!.player.getDuration()
         this.config!.update()
     }
     private progressChangedListener = (position: number) => {
-        if (this.config?.isSeeking) {
+        if (this.config!.isSeeking) {
             return
         }
-        this.config!.currentPosition = position;
-        this.config!.currentProgress = this.getProgress(position);
-        this.config?.update()
+        this.config!.currentPosition = position
+        this.config!.currentProgress = this.getProgress(position)
+        this.config!.update()
     }
     private bufferProgressChangedListener = (position: number) => {
-        this.config!.bufferProgress = this.getProgress(position);
+        this.config!.bufferProgress = this.getProgress(position)
+        this.config!.update()
+    }
+    private seekChangedListener = (position: number) => {
+        this.config!.isSeeking = false
+        this.config!.currentPosition = position
+        this.config!.currentProgress = this.getProgress(position)
+        this.config!.update()
+    }
+    private mediaChangedListener = () => {
+        this.config!.currentPosition = 0
+        this.config!.currentProgress = 0
+        this.config!.bufferProgress = 0
+        this.config!.totalDuration = 0
         this.config!.update()
     }
 
-    private getProgress(position: number) {
-        if (!this.config) {
-            return 0;
+    private getProgress(position: number): number {
+        const total = this.config!.totalDuration
+        if (total <= 0) {
+            return 0
         }
-        if (this.config.totalDuration <= 0) {
-            return 0;
-        }
-        const progress = position / this.config.totalDuration;
-        return Math.min(Math.max(progress, 0), 1) * 100;
+        const progress = position / total
+        return Math.min(Math.max(progress, 0), 1) * MAX_PROGRESS
     }
 
     constructor(player: CcPlayer) {
-        super();
-        this.config = new ControlOverlayConfig(player);
+        super()
+        this.config = new ControlOverlayConfig(player)
         this.config!.updateBlock = () => {
-            this.builderNode!.update(this.config!)
+            this.builderNode?.update(this.config!)
         }
     }
 
     aboutToAppear(): void {
-        this.config!.player.addOnPreparedListener(this.preparedListener);
-        this.config!.player.addOnProgressChangedListener(this.progressChangedListener);
-        this.config!.player.addOnBufferProgressChangedListener(this.bufferProgressChangedListener);
+        const player = this.config!.player
+        player.addOnPreparedListener(this.preparedListener)
+        player.addOnProgressChangedListener(this.progressChangedListener)
+        player.addOnBufferProgressChangedListener(this.bufferProgressChangedListener)
+        player.addOnSeekChangedListener(this.seekChangedListener)
+        player.addOnMediaChangedListener(this.mediaChangedListener)
     }
 
     aboutToDisappear(): void {
-        this.config!.player.removeOnPreparedListener(this.preparedListener);
-        this.config!.player.removeOnProgressChangedListener(this.progressChangedListener);
-        this.config!.player.removeOnBufferProgressChangedListener(this.bufferProgressChangedListener);
+        const player = this.config!.player
+        player.removeOnPreparedListener(this.preparedListener)
+        player.removeOnProgressChangedListener(this.progressChangedListener)
+        player.removeOnBufferProgressChangedListener(this.bufferProgressChangedListener)
+        player.removeOnSeekChangedListener(this.seekChangedListener)
+        player.removeOnMediaChangedListener(this.mediaChangedListener)
     }
 
     makeNode(uiContext: UIContext): FrameNode | null {
         if (!this.builderNode) {
-            this.builderNode = new BuilderNode(uiContext);
-            this.builderNode?.build(this.overlayView, this.config!);
+            this.builderNode = new BuilderNode(uiContext)
+            this.builderNode.build(this.overlayView, this.config!)
         }
-        return this.builderNode.getFrameNode();
+        return this.builderNode.getFrameNode()
     }
 }
 
@@ -66,198 +92,185 @@ export class CustomControlOverlay extends BaseOverlayController<ControlOverlayCo
 function controlOverlay(config: ControlOverlayConfig) {
     Row() {
         Text(timeToString(config.currentPosition))
-            .fontSize(px2fp(35))
-            .fontColor(Color.White)
-            .fontWeight(FontWeight.Bold)
-            .margin({ left: px2vp(28) })
-
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppColor.onStage)
+            .width(42)
         PlayingSlider({
             value: config.currentProgress,
             bufferValue: config.bufferProgress,
-            onSliderChange: (value, mode) => {
-                config.onSliderChange(value, mode);
+            onSliderChange: (value: number, mode: SliderChangeMode) => {
+                config.onSliderChange(value, mode)
             }
         })
             .layoutWeight(1)
-            .margin({ left: px2vp(20), right: px2vp(20) })
-
+            .margin({ left: 8, right: 8 })
         Text(timeToString(config.totalDuration))
-            .fontSize(px2fp(35))
-            .fontColor(Color.White)
-            .fontWeight(FontWeight.Bold)
-            .margin({ right: px2vp(30) })
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppColor.onStage)
+            .width(42)
+            .textAlign(TextAlign.End)
     }
     .width('100%')
     .height('100%')
-    .justifyContent(FlexAlign.SpaceBetween)
-    .alignItems(VerticalAlign.Center)
-    .padding({ left: px2vp(39), bottom: px2vp(46), right: px2vp(42) })
+    .alignItems(VerticalAlign.Bottom)
+    .padding({ left: 14, right: 14, bottom: 10 })
+    .linearGradient({
+        angle: 180,
+        colors: [[AppColor.scrimTransparent, 0], ['#99000000', 0.55], ['#CC000000', 1]]
+    })
 }
 
 class ControlOverlayConfig extends BaseOverlayConfig {
-    currentPosition: number = 0;
-    totalDuration: number = 0;
-    currentProgress: number = 0;
-    bufferProgress: number = 0;
-    isSeeking: boolean = false;
-    updateBlock?: () => void;
+    currentPosition: number = 0
+    totalDuration: number = 0
+    currentProgress: number = 0
+    bufferProgress: number = 0
+    isSeeking: boolean = false
+    updateBlock?: () => void
 
     update() {
-        this.updateBlock?.();
+        this.updateBlock?.()
     }
 
-    isMoved: boolean = false;
-
     onSliderChange(value: number, mode: SliderChangeMode) {
-        if (mode === SliderChangeMode.Begin) {
-            this.isSeeking = true;
-            this.update()
-        } else if (mode === SliderChangeMode.End) {
-            this.currentPosition = this.totalDuration * value;
-            if (this.isMoved) {
-                this.isMoved = false;
-                this.player.seekTo(this.currentPosition);
-            }
-            this.isSeeking = false;
-            this.update()
-        } else if (mode === SliderChangeMode.Moving) {
-            this.isMoved = true;
-        } else if (mode === SliderChangeMode.Click) {
-            this.isSeeking = true;
-            this.currentPosition = this.totalDuration * value;
-            this.update()
-            this.player.seekTo(this.currentPosition);
-            setTimeout(() => {
-                this.isSeeking = false;
-                this.update()
-            }, 100)
+        if (this.totalDuration <= 0) {
+            return
         }
+        if (mode === SliderChangeMode.Begin) {
+            this.isSeeking = true
+            this.preview(value)
+        } else if (mode === SliderChangeMode.Moving) {
+            this.isSeeking = true
+            this.preview(value)
+        } else if (mode === SliderChangeMode.End) {
+            this.seekTo(value)
+        } else if (mode === SliderChangeMode.Click) {
+            this.seekTo(value)
+        }
+    }
+
+    private preview(value: number) {
+        const progress = Math.min(Math.max(value, 0), MAX_PROGRESS)
+        this.currentProgress = progress
+        this.currentPosition = this.totalDuration * progress / MAX_PROGRESS
+        this.update()
+    }
+
+    private seekTo(value: number) {
+        const progress = Math.min(Math.max(value, 0), MAX_PROGRESS)
+        const position = this.totalDuration * progress / MAX_PROGRESS
+        this.currentProgress = progress
+        this.currentPosition = position
+        this.update()
+        // 保持 isSeeking 为 true，等待 seekChanged 回调后再恢复进度更新
+        this.isSeeking = true
+        this.player.seekTo(position)
     }
 }
 
-
+/**
+ * 自定义进度条（状态管理 V2）：支持点击定位、拖动预览与缓冲进度展示。
+ * 回调值范围为 0 ~ 100。
+ */
 @ComponentV2
 export struct PlayingSlider {
-    @Param value: number = 0;
-    @Param bufferValue: number = 0;
-    @Param max: number = 100;
-    @Param onSliderChange?: (value: number, mode: SliderChangeMode) => void = undefined;
-    // 滑杆
-    @Param trackColor: ResourceColor = '#4Dffffff';
-    @Param bufferColor: ResourceColor = '#b2ffffff';
-    @Param progressColor: ResourceColor = '#ff5a01';
-    // 滑杆宽度
-    @Local trackWidth: number = 300;
-    // 滑杆高度
-    @Param trackHeight: number = 3;
-    // 滑块
-    @Param thumbImage: Resource = $r('app.media.ic_slider_thumb');
-    @Param thumbHighlightImage: Resource = $r('app.media.ic_slider_thumb');
-    @Param thumbWidth: number = 16;
-    @Param thumbHeight: number = 16;
-    // 滑块位置
-    @Local thumbPosition: number = 0;
-    // 滑块的初始位置
-    @Local startPosition: number = 0;
-    @Local scrollValue: number = 0;
-    @Local isScroll: boolean = false;
-    private leftOffset: number = 5;
-    private rightOffset: number = 5;
+    @Param value: number = 0
+    @Param bufferValue: number = 0
+    @Param onSliderChange?: (value: number, mode: SliderChangeMode) => void = undefined
+    @Param trackColor: ResourceColor = '#4DFFFFFF'
+    @Param bufferColor: ResourceColor = '#80FFFFFF'
+    @Param progressColor: ResourceColor = AppColor.accentOnStage
+    @Param thumbColor: ResourceColor = '#FFFFFF'
+    @Local trackWidth: number = 0
+    @Local dragging: boolean = false
+    @Local dragValue: number = 0
 
-    @Monitor('value')
-    onValueChange() {
-        this.updateThumbPosition(this.value);
+    private displayValue(): number {
+        return Math.min(Math.max(this.dragging ? this.dragValue : this.value, 0), MAX_PROGRESS)
     }
 
-    aboutToAppear(): void {
-        this.updateThumbPosition(this.value);
+    private innerWidth(): number {
+        return Math.max(this.trackWidth - THUMB_SIZE, 0)
     }
 
-    // 更新滑块位置
-    updateThumbPosition(value: number) {
-        this.scrollValue = Math.min(Math.max(value, 0), this.max); // 限制范围
-        this.thumbPosition = (this.scrollValue / this.max) * (this.trackWidth - this.thumbWidth + this.leftOffset + this.rightOffset) -
-        this.leftOffset; // 计算滑块位置
+    private toWidth(progress: number): number {
+        return this.innerWidth() * Math.min(Math.max(progress, 0), MAX_PROGRESS) / MAX_PROGRESS
+    }
+
+    private updateFromX(x: number): void {
+        const inner = this.innerWidth()
+        if (inner <= 0) {
+            return
+        }
+        const ratio = x / inner
+        this.dragValue = Math.min(Math.max(ratio, 0), 1) * MAX_PROGRESS
+    }
+
+    private emit(mode: SliderChangeMode): void {
+        this.onSliderChange?.(this.dragValue, mode)
     }
 
     build() {
-        Stack() {
-            // 滑杆
+        Stack({ alignContent: Alignment.Start }) {
+            // 轨道
             Column()
-                .width('100%')
-                .height(this.trackHeight)
+                .width(this.innerWidth())
+                .height(TRACK_HEIGHT)
+                .borderRadius(TRACK_HEIGHT / 2)
                 .backgroundColor(this.trackColor)
-                .borderRadius(this.trackHeight / 2)
+                .position({ x: THUMB_SIZE / 2, y: (SLIDER_HEIGHT - TRACK_HEIGHT) / 2 })
 
             // 缓冲条
             Column()
-                .width(`${(this.bufferValue / this.max) * 100}%`)
-                .height(this.trackHeight)
+                .width(this.toWidth(this.bufferValue))
+                .height(TRACK_HEIGHT)
+                .borderRadius(TRACK_HEIGHT / 2)
                 .backgroundColor(this.bufferColor)
-                .borderRadius(this.trackHeight / 2)
+                .position({ x: THUMB_SIZE / 2, y: (SLIDER_HEIGHT - TRACK_HEIGHT) / 2 })
 
             // 进度条
             Column()
-                .width(`${((this.isScroll ? this.scrollValue : this.value) / this.max) * 100}%`)
-                .height(this.trackHeight)
+                .width(this.toWidth(this.displayValue()))
+                .height(TRACK_HEIGHT)
+                .borderRadius(TRACK_HEIGHT / 2)
                 .backgroundColor(this.progressColor)
-                .borderRadius(this.trackHeight / 2)
-
-            Column()
-                .width('100%')
-                .height(this.trackHeight + this.thumbHeight)
-                .backgroundColor(Color.Transparent)
-                .hitTestBehavior(HitTestMode.Block)
-                .onClick((event) => {
-                    const clickX = event.x;
-                    const clampedX = Math.min(Math.max(clickX, 0), this.trackWidth);
-                    const newValue = (clampedX / this.trackWidth) * this.max;
-                    this.updateThumbPosition(newValue);
-                    this.onSliderChange && this.onSliderChange(newValue / this.max, SliderChangeMode.Click);
-                })
+                .position({ x: THUMB_SIZE / 2, y: (SLIDER_HEIGHT - TRACK_HEIGHT) / 2 })
 
             // 滑块
-            Column() {
-                Image(this.isScroll ? this.thumbHighlightImage : this.thumbImage)
-                    .width('100%')
-                    .height('100%')
-                    .objectFit(ImageFit.Cover)
-            }
-            .width(this.thumbWidth)
-            .height(this.thumbHeight)
-            .borderRadius(this.thumbHeight / 2)
-            .position({ x: this.thumbPosition, y: 0 })
-            .gesture(
-                PanGesture({ direction: PanDirection.Horizontal })
-                    .onActionStart(() => {
-                        this.isScroll = true;
-                        this.startPosition = this.thumbPosition;
-                        this.onSliderChange && this.onSliderChange(this.value / this.max, SliderChangeMode.Begin);
-                    })
-                    .onActionUpdate((event: GestureEvent) => {
-                        const offsetX = event.offsetX;
-                        const newPosition = this.startPosition + offsetX;
-                        const clampedPosition =
-                            Math.min(Math.max(newPosition, -this.leftOffset), this.trackWidth - this.thumbWidth + this.rightOffset);
-                        this.updateThumbPosition(((clampedPosition + this.leftOffset) /
-                            (this.trackWidth - this.thumbWidth + this.leftOffset + this.rightOffset)) * this.max);
-                        this.onSliderChange && this.onSliderChange(this.scrollValue / this.max, SliderChangeMode.Moving);
-                    })
-                    .onActionEnd(() => {
-                        this.isScroll = false;
-                        this.onSliderChange && this.onSliderChange(this.scrollValue / this.max, SliderChangeMode.End);
-                    })
-                    .onActionCancel(() => {
-                        this.isScroll = false;
-                        this.onSliderChange && this.onSliderChange(this.scrollValue / this.max, SliderChangeMode.End);
-                    })
-            )
+            Column()
+                .width(THUMB_SIZE)
+                .height(THUMB_SIZE)
+                .borderRadius(THUMB_SIZE / 2)
+                .backgroundColor(this.thumbColor)
+                .border({ width: 2, color: this.progressColor })
+                .position({ x: this.toWidth(this.displayValue()), y: (SLIDER_HEIGHT - THUMB_SIZE) / 2 })
+                .scale({ x: this.dragging ? 1.25 : 1, y: this.dragging ? 1.25 : 1 })
+                .animation({ duration: AppMotion.fast, curve: Curve.EaseOut })
         }
         .width('100%')
-        .height(this.thumbHeight)
-        .alignContent(Alignment.Start)
-        .onAreaChange((_, newValue) => {
-            this.trackWidth = newValue.width as number;
+        .height(SLIDER_HEIGHT)
+        .onAreaChange((_, newValue: Area) => {
+            this.trackWidth = newValue.width as number
+        })
+        .onTouch((event: TouchEvent) => {
+            if (this.innerWidth() <= 0) {
+                return
+            }
+            const touch = event.touches[0]
+            if (event.type === TouchType.Down && touch) {
+                this.dragging = true
+                this.updateFromX(touch.x - THUMB_SIZE / 2)
+                this.emit(SliderChangeMode.Begin)
+                this.emit(SliderChangeMode.Moving)
+            } else if (event.type === TouchType.Move && touch) {
+                this.updateFromX(touch.x - THUMB_SIZE / 2)
+                this.emit(SliderChangeMode.Moving)
+            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+                this.dragging = false
+                this.emit(SliderChangeMode.End)
+            }
         })
     }
 }

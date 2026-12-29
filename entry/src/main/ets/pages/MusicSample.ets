@@ -1,53 +1,77 @@
-import { AudioFocusStrategy, AvSessionCallback, CcPlayer, MediaSource, MediaSourceFactory, PlayerState } from '@seagazer/ccplayer';
-import { timeToString } from '../Extensions';
-import { Logger } from '../Logger';
+import {
+    AudioFocusStrategy,
+    AvSessionCallback,
+    CcPlayer,
+    MediaSource,
+    PlayerState
+} from '@seagazer/ccplayer';
 import { common, wantAgent } from '@kit.AbilityKit';
-import { CButton } from './CButton';
+import {
+    createAssetsSource,
+    MUSIC_SOURCES,
+    playerStateLabel,
+    SampleMedia,
+    timeToString,
+    toast
+} from '../Extensions';
+import { Logger } from '../Logger';
+import { AppColor, AppFont, AppRadius, AppSpace } from '../common/Theme';
+import { ChoiceChip } from '../components/ChoiceChip';
+import { SectionCard } from '../components/SectionCard';
+import { IconButton } from '../components/SampleButton';
 
 const TAG = '[MusicSample]'
+const SPEEDS: number[] = [1.0, 1.5, 2.0]
 
+/**
+ * 音乐播放示例：演示 CcPlayer 播放 rawfile 音频、播放列表切换、倍速/循环/音频焦点策略，
+ * 以及绑定播控中心（AVSession）与后台播放。
+ */
 @Component
 export struct MusicSample {
     private player = new CcPlayer(this.getUIContext().getHostContext()!)
-    @State currentPosition: number = 0
-    @State totalDuration: number = 0
-    @State seekPosition: number = 0
-    private readonly cover = "https://so1.360tres.com/dr/220__/t011e1ce4509d68021b.jpg"
-    private readonly cover2 = "https://img1.baidu.com/it/u=4039557469,3031542597&fm=253&fmt=auto&app=138&f=JPEG?w=200&h=200"
-    private isSeeking = false
-    private preparedListener = () => {
-        this.totalDuration = this.player.getDuration()
-        Logger.d(TAG, "prepared= " + this.totalDuration)
-    }
-    private stateChangedListener = (state: PlayerState) => {
-        Logger.d(TAG, "new state= " + state)
-    }
-    private errorListener = (code: number, message: string) => {
-        Logger.e(TAG, "play error= " + code + ", " + message)
-    }
-    private firstFrameListener = () => {
-        Logger.d(TAG, "render first frame")
-    }
-    private progressChangedListener = (position: number) => {
-        if (this.isSeeking) {
-            return
-        }
-        this.currentPosition = position
-    }
-    private seekListener = (position: number) => {
-        this.currentPosition = position
-        this.isSeeking = false
-    }
+    private playlist: MediaSource[] = MUSIC_SOURCES.map((media: SampleMedia) => createAssetsSource(media))
     @State playIndex: number = 0
     @State playSpeed: number = 1.0
     @State isLoop: boolean = false
     @State focusStrategy: string = 'AUTO'
-    private playlist: Array<MediaSource> = []
+    @State playerState: PlayerState = PlayerState.STATE_NOT_INIT
+    @State currentPosition: number = 0
+    @State totalDuration: number = 0
+    @State isSeeking: boolean = false
+    @State seekPosition: number = 0
+
+    private preparedListener = () => {
+        this.totalDuration = this.player.getDuration()
+        Logger.d(TAG, 'prepared= ' + this.totalDuration)
+    }
+    private stateChangedListener = (state: PlayerState) => {
+        this.playerState = state
+        Logger.d(TAG, 'new state= ' + state)
+    }
+    private errorListener = (code: number, message: string) => {
+        Logger.e(TAG, 'play error= ' + code + ', ' + message)
+        toast(this.getUIContext(), '播放失败：' + message)
+    }
+    private progressChangedListener = (position: number) => {
+        if (!this.isSeeking) {
+            this.currentPosition = position
+        }
+    }
+    private seekListener = (position: number) => {
+        this.isSeeking = false
+        this.currentPosition = position
+    }
+    private avSessionCallback: AvSessionCallback = {
+        onNext: () => {
+            this.playNext()
+        },
+        onPrevious: () => {
+            this.playPrevious()
+        }
+    }
 
     aboutToAppear(): void {
-        // mock data
-        this.playlist.push(MediaSourceFactory.createAssets("Song1", "music1.mp3", this.cover))
-        this.playlist.push(MediaSourceFactory.createAssets("Song2", "music2.mp3", this.cover2))
         const context = this.getUIContext().getHostContext()! as common.UIAbilityContext
         this.player.bindAvSession(this.getUIContext().getHostContext()!, 'MusicSample', 'audio', {
             wants: [{
@@ -58,191 +82,314 @@ export struct MusicSample {
             actionType: wantAgent.OperationType.START_ABILITIES,
             wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
         }).then(() => {
-            this.player.setBackgroundPlayEnable(true)
+            this.player.setBackgroundPlayEnable(true).catch((e: Error) => {
+                Logger.e(TAG, 'set background play error= ' + JSON.stringify(e))
+            })
+        }).catch((e: Error) => {
+            Logger.e(TAG, 'bind av session error= ' + JSON.stringify(e))
         })
-        this.player.addAvSessionCallback({
-            onNext: () => {
-                this.playNext()
-            },
-            onPrevious: () => {
-                this.playPrevious()
-            }
-        } as AvSessionCallback)
+        this.player.addAvSessionCallback(this.avSessionCallback)
         this.player
             .addOnPreparedListener(this.preparedListener)
             .addOnStateChangedListener(this.stateChangedListener)
-            .addOnRenderFirstFrameListener(this.firstFrameListener)
             .addOnErrorListener(this.errorListener)
             .addOnProgressChangedListener(this.progressChangedListener)
             .addOnSeekChangedListener(this.seekListener)
-    }
-
-    private playPrevious() {
-        this.playIndex--
-        if (this.playIndex < 0) {
-            this.playIndex = this.playlist.length - 1
-        }
-        this.player.setMediaSource(this.playlist[this.playIndex], () => {
-            this.player.start()
-        })
-    }
-
-    private playNext() {
-        this.playIndex++
-        if (this.playIndex > this.playlist.length - 1) {
-            this.playIndex = 0
-        }
-        this.player.setMediaSource(this.playlist[this.playIndex], () => {
-            this.player.start()
-        })
     }
 
     aboutToDisappear(): void {
         this.player
             .removeOnPreparedListener(this.preparedListener)
             .removeOnStateChangedListener(this.stateChangedListener)
-            .removeOnRenderFirstFrameListener(this.firstFrameListener)
             .removeOnErrorListener(this.errorListener)
             .removeOnProgressChangedListener(this.progressChangedListener)
             .removeOnSeekChangedListener(this.seekListener)
         // 释放并等待画中画、后台任务、播控中心清理完成
-        this.player.releaseAsync()
+        this.player.releaseAsync().catch((e: Error) => {
+            Logger.e(TAG, 'release error= ' + JSON.stringify(e))
+        })
+    }
+
+    private isPlayingState(): boolean {
+        return this.playerState === PlayerState.STATE_STARTED || this.playerState === PlayerState.STATE_BUFFER_START
+    }
+
+    private loadTrack(index: number, autoPlay: boolean): void {
+        this.playIndex = index
+        this.isSeeking = false
+        this.currentPosition = 0
+        this.seekPosition = 0
+        this.totalDuration = 0
+        this.player.setMediaSource(this.playlist[index], () => {
+            if (autoPlay) {
+                this.player.start()
+            }
+        })
+    }
+
+    private togglePlay(): void {
+        if (this.isPlayingState()) {
+            this.player.pause()
+            return
+        }
+        const state = this.player.getPlayerState()
+        if (state === PlayerState.STATE_NOT_INIT || state === PlayerState.STATE_IDLE || state === PlayerState.STATE_ERROR) {
+            this.loadTrack(this.playIndex, true)
+        } else if (state === PlayerState.STATE_COMPLETED) {
+            this.player.startTo(0)
+        } else {
+            this.player.start()
+        }
+    }
+
+    private playNext(): void {
+        this.loadTrack((this.playIndex + 1) % this.playlist.length, true)
+    }
+
+    private playPrevious(): void {
+        this.loadTrack((this.playIndex - 1 + this.playlist.length) % this.playlist.length, true)
+    }
+
+    private setSpeed(speed: number): void {
+        this.playSpeed = speed
+        this.player.setPlaySpeed(speed)
+    }
+
+    private setLoop(isLoop: boolean): void {
+        this.isLoop = isLoop
+        this.player.setLooper(isLoop)
+    }
+
+    private setFocusStrategy(strategy: string): void {
+        this.focusStrategy = strategy
+        this.player.setAudioFocusStrategy(strategy === 'AUTO' ? AudioFocusStrategy.AUTO : AudioFocusStrategy.MANUAL)
+    }
+
+    private sliderValue(): number {
+        return this.isSeeking ? this.seekPosition : this.currentPosition
+    }
+
+    private sliderMax(): number {
+        return this.totalDuration > 0 ? this.totalDuration : 1
     }
 
     build() {
         NavDestination() {
-            Column() {
-                // video view
-                Image(this.playIndex === 0 ? this.cover : this.cover2)
-                    .width(200)
-                    .height(200)
-                    .borderRadius(16)
+            Scroll() {
+                Column({ space: 18 }) {
+                    // 封面区域：使用本地渐变绘制，不依赖网络图片
+                    Stack({ alignContent: Alignment.TopStart }) {
+                        Column() {
+                            SymbolGlyph($r('sys.symbol.music_note_list'))
+                                .fontSize(64)
+                                .fontColor(['#B3FFFFFF'])
+                        }
+                        .width('100%')
+                        .height('100%')
+                        .justifyContent(FlexAlign.Center)
+                        .alignItems(HorizontalAlign.Center)
 
-                Row() {
-                    Text(timeToString(this.currentPosition))
-                    Slider({
-                        value: this.currentPosition,
-                        max: this.totalDuration,
-                        min: 0,
-                        step: 1000,
-                    }).layoutWeight(1)
-                        .enabled(this.totalDuration > 0)
-                        .onChange((value, mode) => {
-                            if (mode === SliderChangeMode.Begin) {
-                                this.isSeeking = true
-                            } else if (mode === SliderChangeMode.End) {
-                                let position = Math.ceil(value)
-                                this.player.seekTo(position)
-                                this.currentPosition = position
+                        Row() {
+                            Text(`${this.playIndex + 1} / ${this.playlist.length}`)
+                                .fontSize(AppFont.caption + 1)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(AppColor.onStage)
+                                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                                .backgroundColor('#33FFFFFF')
+                                .borderRadius(AppRadius.chip)
+                            Blank()
+                            Text(playerStateLabel(this.playerState))
+                                .fontSize(AppFont.caption + 1)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(AppColor.onStage)
+                                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                                .backgroundColor('#33FFFFFF')
+                                .borderRadius(AppRadius.chip)
+                        }
+                        .width('100%')
+                        .padding(16)
+                    }
+                    .width('100%')
+                    .height(200)
+                    .borderRadius(24)
+                    .clip(true)
+                    .linearGradient({
+                        angle: 135,
+                        colors: [['#4F8BFF', 0], [AppColor.accent, 0.55], ['#0A3BB5', 1]]
+                    })
+
+                    Column({ space: 4 }) {
+                        Text(this.playlist[this.playIndex].title)
+                            .fontSize(AppFont.title + 2)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(AppColor.textPrimary)
+                        Text(MUSIC_SOURCES[this.playIndex].asset + ' · 本地音频')
+                            .fontSize(AppFont.caption + 1)
+                            .fontColor(AppColor.textSecondary)
+                    }
+                    .width('100%')
+                    .alignItems(HorizontalAlign.Center)
+
+                    // 进度条：拖动时预览目标时间，松手后执行 seekTo
+                    Column({ space: 2 }) {
+                        Slider({
+                            value: this.sliderValue(),
+                            min: 0,
+                            max: this.sliderMax(),
+                            step: 100,
+                            style: SliderStyle.OutSet
+                        })
+                            .width('100%')
+                            .trackColor(AppColor.surfaceAlt)
+                            .selectedColor(AppColor.accent)
+                            .blockColor(AppColor.surface)
+                            .blockBorderColor(AppColor.accent)
+                            .blockBorderWidth(2)
+                            .trackThickness(4)
+                            .blockSize({ width: 16, height: 16 })
+                            .enabled(this.totalDuration > 0)
+                            .onChange((value: number, mode: SliderChangeMode) => {
+                                if (this.totalDuration <= 0) {
+                                    return
+                                }
+                                if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+                                    this.isSeeking = true
+                                    this.seekPosition = value
+                                } else if (mode === SliderChangeMode.End) {
+                                    const target = Math.min(Math.max(Math.ceil(value), 0), this.totalDuration)
+                                    this.isSeeking = false
+                                    this.currentPosition = target
+                                    this.player.seekTo(target)
+                                } else if (mode === SliderChangeMode.Click) {
+                                    const target = Math.min(Math.max(Math.ceil(value), 0), this.totalDuration)
+                                    this.isSeeking = false
+                                    this.currentPosition = target
+                                    this.player.seekTo(target)
+                                }
+                            })
+                        Row() {
+                            Text(timeToString(this.sliderValue()))
+                                .fontSize(AppFont.caption)
+                                .fontColor(AppColor.textSecondary)
+                            Blank()
+                            Text(timeToString(this.totalDuration))
+                                .fontSize(AppFont.caption)
+                                .fontColor(AppColor.textSecondary)
+                        }
+                        .width('100%')
+                        .padding({ left: 4, right: 4 })
+                    }
+                    .width('100%')
+
+                    Row({ space: 32 }) {
+                        IconButton({
+                            icon: $r('sys.symbol.backward_end_fill'),
+                            diameter: 46,
+                            iconSize: 20,
+                            onTap: () => {
+                                this.playPrevious()
                             }
                         })
-                    Text(timeToString(this.totalDuration))
-                }.width("100%")
-                .margin({ top: 16 })
-
-                Row() {
-                    CButton({
-                        text: "setSrc",
-                        onAction: () => {
-                            this.player.setMediaSource(this.playlist[0], () => {
-                                this.player.start()
-                            })
-                        }
-                    })
-                    CButton({
-                        text: "next",
-                        onAction: () => {
-                            this.playNext()
-                        }
-                    })
-                    CButton({
-                        text: "previous",
-                        onAction: () => {
-                            this.playPrevious()
-                        }
-                    })
-                }
-                .width("100%")
-                .margin({ top: 32 })
-                .justifyContent(FlexAlign.SpaceEvenly)
-
-                Row() {
-                    CButton({
-                        text: "start",
-                        onAction: () => {
-                            this.player.start()
-                        }
-                    })
-                    CButton({
-                        text: "pause",
-                        onAction: () => {
-                            this.player.pause()
-                        }
-                    })
-                }
-                .width("100%")
-                .margin({ top: 16 })
-                .justifyContent(FlexAlign.SpaceEvenly)
-
-                // 倍速 / 循环 / 音频焦点策略：验证播控中心能同步 speed 与 loopMode
-                Row() {
-                    CButton({
-                        text: "1.0x",
-                        onAction: () => {
-                            this.playSpeed = 1.0
-                            this.player.setPlaySpeed(this.playSpeed)
-                        }
-                    })
-                    CButton({
-                        text: "1.5x",
-                        onAction: () => {
-                            this.playSpeed = 1.5
-                            this.player.setPlaySpeed(this.playSpeed)
-                        }
-                    })
-                    CButton({
-                        text: "2.0x",
-                        onAction: () => {
-                            this.playSpeed = 2.0
-                            this.player.setPlaySpeed(this.playSpeed)
-                        }
-                    })
-                    CButton({
-                        text: "loop",
-                        onAction: () => {
-                            this.isLoop = !this.isLoop
-                            this.player.setLooper(this.isLoop)
-                        }
-                    })
-                    CButton({
-                        text: "focus",
-                        onAction: () => {
-                            if (this.focusStrategy === 'AUTO') {
-                                this.focusStrategy = 'MANUAL'
-                                this.player.setAudioFocusStrategy(AudioFocusStrategy.MANUAL)
-                            } else {
-                                this.focusStrategy = 'AUTO'
-                                this.player.setAudioFocusStrategy(AudioFocusStrategy.AUTO)
+                        IconButton({
+                            icon: this.isPlayingState() ? $r('sys.symbol.pause') : $r('sys.symbol.play_fill'),
+                            diameter: 64,
+                            iconSize: 26,
+                            primary: true,
+                            onTap: () => {
+                                this.togglePlay()
                             }
-                        }
-                    })
-                }
-                .width("100%")
-                .margin({ top: 16 })
-                .justifyContent(FlexAlign.SpaceEvenly)
+                        })
+                        IconButton({
+                            icon: $r('sys.symbol.forward_end_fill'),
+                            diameter: 46,
+                            iconSize: 20,
+                            onTap: () => {
+                                this.playNext()
+                            }
+                        })
+                    }
+                    .width('100%')
+                    .justifyContent(FlexAlign.Center)
 
-                Text(`speed= ${this.playSpeed}x   loop= ${this.isLoop}   focus= ${this.focusStrategy}`)
-                    .fontSize(13)
-                    .fontColor('#ff666666')
-                    .margin({ top: 12 })
+                    SectionCard({ title: '播放设置', subtitle: '倍速、循环与音频焦点策略会同步到播控中心' }) {
+                        Column({ space: 16 }) {
+                            Row() {
+                                Text('倍速')
+                                    .fontSize(AppFont.label)
+                                    .fontColor(AppColor.textSecondary)
+                                    .width(68)
+                                Row({ space: 8 }) {
+                                    ForEach(SPEEDS, (speed: number) => {
+                                        ChoiceChip({
+                                            label: speed.toFixed(1) + 'x',
+                                            selected: this.playSpeed === speed,
+                                            onTap: () => {
+                                                this.setSpeed(speed)
+                                            }
+                                        })
+                                    }, (speed: number) => speed.toString())
+                                }
+                            }
+                            .width('100%')
+
+                            Row() {
+                                Text('单曲循环')
+                                    .fontSize(AppFont.label)
+                                    .fontColor(AppColor.textSecondary)
+                                Blank()
+                                Toggle({ type: ToggleType.Switch, isOn: this.isLoop })
+                                    .selectedColor(AppColor.accent)
+                                    .onChange((isOn: boolean) => {
+                                        this.setLoop(isOn)
+                                    })
+                            }
+                            .width('100%')
+
+                            Row() {
+                                Text('音频焦点')
+                                    .fontSize(AppFont.label)
+                                    .fontColor(AppColor.textSecondary)
+                                    .width(68)
+                                Row({ space: 8 }) {
+                                    ChoiceChip({
+                                        label: 'AUTO',
+                                        selected: this.focusStrategy === 'AUTO',
+                                        onTap: () => {
+                                            this.setFocusStrategy('AUTO')
+                                        }
+                                    })
+                                    ChoiceChip({
+                                        label: 'MANUAL',
+                                        selected: this.focusStrategy === 'MANUAL',
+                                        onTap: () => {
+                                            this.setFocusStrategy('MANUAL')
+                                        }
+                                    })
+                                }
+                            }
+                            .width('100%')
+
+                            Text('AUTO：失去焦点自动暂停，重新获得焦点自动恢复；MANUAL：由业务自行处理焦点事件')
+                                .fontSize(AppFont.caption)
+                                .fontColor(AppColor.textTertiary)
+                                .lineHeight(18)
+                        }
+                        .width('100%')
+                        .alignItems(HorizontalAlign.Start)
+                    }
+                }
+                .width('100%')
+                .padding({ left: AppSpace.page, right: AppSpace.page, top: 12, bottom: 32 })
             }
-            .width("100%")
-            .height("100%")
-            .padding(16)
-            .justifyContent(FlexAlign.Center)
+            .width('100%')
+            .height('100%')
+            .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .align(Alignment.Top)
         }
-        .width("100%")
-        .height("100%")
-        .title("MusicSample")
+        .width('100%')
+        .height('100%')
+        .title({ main: '音乐播放', sub: 'MusicSample' }, { backgroundColor: AppColor.background })
+        .backgroundColor(AppColor.background)
     }
 }

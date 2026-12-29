@@ -6,45 +6,78 @@ import {
     CcPlayer,
     CcPlayerView,
     CcTitleBarOverlay,
-    GestureType,
-    MediaSourceFactory,
-    PlayerFeature,
     PlayerState
 } from '@seagazer/ccplayer';
-import { MOCK_SOURCE, toast } from '../Extensions';
+import { common, wantAgent } from '@kit.AbilityKit';
+import {
+    createAssetsSource,
+    FeatureItem,
+    playerStateLabel,
+    queryFeatures,
+    toast,
+    VIDEO_SOURCES,
+    PIP_STATE_ABOUT_TO_START,
+    PIP_STATE_ABOUT_TO_STOP,
+    PIP_STATE_STARTED,
+    PIP_STATE_STOPPED
+} from '../Extensions';
 import { Logger } from '../Logger';
-import common from '@ohos.app.ability.common';
-import wantAgent from '@ohos.app.ability.wantAgent';
-import { CButton } from './CButton';
-import { window } from '@kit.ArkUI';
+import { AppColor, AppFont, AppRadius, AppSpace } from '../common/Theme';
+import { ChoiceChip } from '../components/ChoiceChip';
+import { SectionCard } from '../components/SectionCard';
+import { ButtonVariant, IconButton, SampleButton } from '../components/SampleButton';
 
 const TAG = '[CcPlayerViewSample]'
+const LOADING_DELAY = 800
+const CONTROLLER_HIDE_DELAY = 2500
 
+interface RatioOption {
+    label: string
+    ratio: AspectRatio
+    customValue: number
+}
+
+const RATIO_OPTIONS: RatioOption[] = [
+    { label: 'AUTO', ratio: AspectRatio.AUTO, customValue: 1 },
+    { label: '21:9', ratio: AspectRatio.W_21_9, customValue: 1 },
+    { label: '16:9', ratio: AspectRatio.W_16_9, customValue: 1 },
+    { label: '4:3', ratio: AspectRatio.W_4_3, customValue: 1 },
+    { label: 'FILL', ratio: AspectRatio.FILL, customValue: 1 },
+    { label: 'STRETCH', ratio: AspectRatio.STRETCH, customValue: 1 },
+    { label: '1:1', ratio: AspectRatio.CUSTOM, customValue: 1 }
+]
+
+/**
+ * 视频组件示例：演示 CcPlayerView 与默认手势/控制/标题/加载 Overlay 的组合方式，
+ * 以及画面比例切换、画中画与内核能力查询。
+ */
 @Component
 export struct CcPlayerViewSample {
     private player = new CcPlayer(this.getUIContext().getHostContext()!)
     @State ratio: AspectRatio = AspectRatio.AUTO
     @State customRatioValue: number = 1
-    @State ratioText: string = "AUTO"
-    @State totalDuration: number = 0
+    @State playerState: PlayerState = PlayerState.STATE_NOT_INIT
+    @State pipActive: boolean = false
+    @State controlsVisible: boolean = false
+    @State features: FeatureItem[] = []
     @State navigationId: string = ''
-    @State supportedFeatures: string = ''
-    private playIndex: number = 0
+    private sourceIndex: number = 0
     private preparedListener = () => {
-        this.totalDuration = this.player.getDuration()
-        Logger.d(TAG, "prepared= " + this.totalDuration)
+        Logger.d(TAG, 'prepared= ' + this.player.getDuration())
     }
     private stateChangedListener = (state: PlayerState) => {
-        Logger.d(TAG, "new state= " + state)
+        this.playerState = state
+        Logger.d(TAG, 'new state= ' + state)
     }
     private errorListener = (code: number, message: string) => {
-        Logger.e(TAG, "play error= " + code + ", " + message)
-        toast("Play error= " + message)
+        Logger.e(TAG, 'play error= ' + code + ', ' + message)
+        toast(this.getUIContext(), '播放失败：' + message)
     }
     private pipStateChangedListener = (state: number, reason: string) => {
-        Logger.d(TAG, "pip state= " + state + ', reason= ' + reason)
-        // 4 is PiPWindow.PiPState.STOPPED
-        if (state === 4) {
+        Logger.d(TAG, 'pip state= ' + state + ', reason= ' + reason)
+        this.pipActive = state === PIP_STATE_ABOUT_TO_START || state === PIP_STATE_STARTED ||
+            state === PIP_STATE_ABOUT_TO_STOP
+        if (state === PIP_STATE_STOPPED) {
             this.player.stopPip()
         }
     }
@@ -52,21 +85,30 @@ export struct CcPlayerViewSample {
     private gestureOverlay: CcGestureOverlay = new CcGestureOverlay(this.player)
     private controllerOverlay: CcControllerOverlay = new CcControllerOverlay(this.player)
     private titleOverlay: CcTitleBarOverlay = new CcTitleBarOverlay(this.player)
-    private playerWindow?: window.Window = undefined
-    private controllerHideTimer = -1
+    private controllerHideTimer: number = -1
+    private loadingTimer: number = -1
+    private active: boolean = true
 
     aboutToAppear(): void {
-        this.player.setKeepScreenOn(this.getUIContext(), true)
+        this.player.setKeepScreenOn(this.getUIContext(), true).catch((e: Error) => {
+            Logger.w(TAG, 'set keep screen on error= ' + JSON.stringify(e))
+        })
         this.player.addOnPipStateChangedListener(this.pipStateChangedListener)
-        this.playerWindow = window.findWindow(this.getUIContext().getWindowName())
-        // set the gesture overlay ui config
-        this.gestureOverlay.setTextSize(18)
-        this.gestureOverlay.setIconSize(20)
-        this.gestureOverlay.setTextColor('#ffead981')
-        this.loadingOverlay.setLoadingText("loading...")
-        // bind av session
+        // 配置默认 Overlay 的样式，可按业务需要自由调整
+        this.gestureOverlay.setTextSize(16)
+        this.gestureOverlay.setIconSize(18)
+        this.gestureOverlay.setTextColor(AppColor.onStage)
+        this.controllerOverlay.setTextSize(12)
+        this.controllerOverlay.setTextColor(AppColor.onStage)
+        this.controllerOverlay.setSliderTrackColor('#66FFFFFF')
+        this.controllerOverlay.setSliderBlockColor(AppColor.onStage)
+        this.controllerOverlay.setSliderSelectedColor(AppColor.accentOnStage)
+        this.loadingOverlay.setLoadingText('加载中…')
+        this.loadingOverlay.setTextSize(13)
+        this.loadingOverlay.setLoadingSize(40)
+        // 绑定播控中心（HarmonyOS），绑定成功后开启后台播放
         const context = this.getUIContext().getHostContext()! as common.UIAbilityContext
-        this.player.bindAvSession(this.getUIContext().getHostContext()!, 'VideoViewSample', 'video', {
+        this.player.bindAvSession(this.getUIContext().getHostContext()!, 'CcPlayerViewSample', 'video', {
             wants: [{
                 bundleName: context.abilityInfo.bundleName,
                 abilityName: context.abilityInfo.name
@@ -75,267 +117,301 @@ export struct CcPlayerViewSample {
             actionType: wantAgent.OperationType.START_ABILITIES,
             wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
         }).then(() => {
-            // set background play
-            this.player.setBackgroundPlayEnable(true)
+            this.player.setBackgroundPlayEnable(true).catch((e: Error) => {
+                Logger.e(TAG, 'set background play error= ' + JSON.stringify(e))
+            })
+        }).catch((e: Error) => {
+            Logger.e(TAG, 'bind av session error= ' + JSON.stringify(e))
         })
-        // set the listeners of player
         this.player
             .addOnPreparedListener(this.preparedListener)
             .addOnStateChangedListener(this.stateChangedListener)
             .addOnErrorListener(this.errorListener)
-        // 查询并展示当前播放内核支持的能力，不同内核结果不同
-        this.supportedFeatures = this.querySupportedFeatures()
-    }
-
-    private querySupportedFeatures(): string {
-        let features: PlayerFeature[] = [
-            PlayerFeature.SUBTITLE,
-            PlayerFeature.TRACK_SELECTION,
-            PlayerFeature.SUPER_RESOLUTION,
-            PlayerFeature.OFFLINE_CACHE,
-            PlayerFeature.MEDIA_MUTE,
-            PlayerFeature.PRECISE_SPEED,
-            PlayerFeature.PLAYBACK_RANGE
-        ]
-        let supported: string[] = []
-        features.forEach((feature: PlayerFeature) => {
-            if (this.player.isFeatureSupported(feature)) {
-                supported.push(feature)
-            }
-        })
-        return supported.length > 0 ? "supported: " + supported.join(" | ") : "supported: none"
+        // 查询当前内核支持的能力
+        this.features = queryFeatures(this.player)
     }
 
     aboutToDisappear(): void {
-        this.player.setKeepScreenOn(this.getUIContext(), false)
-        clearTimeout(this.controllerHideTimer)
+        this.active = false
+        this.player.setKeepScreenOn(this.getUIContext(), false).catch((e: Error) => {
+            Logger.w(TAG, 'set keep screen on error= ' + JSON.stringify(e))
+        })
+        this.clearTimers()
         this.player
             .removeOnPreparedListener(this.preparedListener)
             .removeOnStateChangedListener(this.stateChangedListener)
             .removeOnErrorListener(this.errorListener)
         this.player.removeOnPipStateChangedListener(this.pipStateChangedListener)
         // 释放并等待画中画、后台任务、播控中心清理完成
-        this.player.releaseAsync()
+        this.player.releaseAsync().catch((e: Error) => {
+            Logger.e(TAG, 'release error= ' + JSON.stringify(e))
+        })
     }
 
-    // 用户自己手动处理手势事件
-    private handleGestureAction(type: GestureType, percent: number, isTouchUp: boolean) {
-        switch (type) {
-            case GestureType.PROGRESS:
-                let seekPosition = this.totalDuration * percent
-                if (isTouchUp) {
-                    this.player.seekTo(seekPosition)
-                }
-                break
-            case GestureType.BRIGHTNESS:
-                this.playerWindow?.setWindowBrightness(percent)
-                break
-            case GestureType.VOLUME:
-                this.player.setVolume(percent)
-                break
+    private clearTimers(): void {
+        if (this.controllerHideTimer >= 0) {
+            clearTimeout(this.controllerHideTimer)
+            this.controllerHideTimer = -1
         }
+        if (this.loadingTimer >= 0) {
+            clearTimeout(this.loadingTimer)
+            this.loadingTimer = -1
+        }
+    }
+
+    private loadSource(index: number): void {
+        this.sourceIndex = index
+        if (this.loadingTimer >= 0) {
+            clearTimeout(this.loadingTimer)
+            this.loadingTimer = -1
+        }
+        this.player.setMediaSource(createAssetsSource(VIDEO_SOURCES[index]), () => {
+            if (!this.active) {
+                return
+            }
+            // 模拟短暂加载，用于展示 LoadingOverlay
+            this.loadingTimer = setTimeout(() => {
+                this.loadingTimer = -1
+                this.player.start()
+            }, LOADING_DELAY)
+        })
+    }
+
+    private togglePlay(): void {
+        if (this.playerState === PlayerState.STATE_STARTED || this.playerState === PlayerState.STATE_BUFFER_START) {
+            this.player.pause()
+        } else if (this.playerState === PlayerState.STATE_COMPLETED) {
+            this.player.startTo(0)
+        } else {
+            this.player.start()
+        }
+    }
+
+    private playNext(): void {
+        this.loadSource((this.sourceIndex + 1) % VIDEO_SOURCES.length)
+        this.showControls()
+    }
+
+    private selectRatio(option: RatioOption): void {
+        if (option.ratio === AspectRatio.CUSTOM) {
+            this.customRatioValue = option.customValue
+        }
+        this.ratio = option.ratio
+    }
+
+    private togglePip(): void {
+        if (!this.player.canUsePip()) {
+            toast(this.getUIContext(), '当前设备不支持画中画')
+            return
+        }
+        this.runPipAction()
+    }
+
+    private async runPipAction(): Promise<void> {
+        try {
+            if (this.pipActive) {
+                await this.player.stopPip()
+            } else {
+                await this.player.enablePip(this.navigationId)
+                await this.player.startPip()
+            }
+        } catch (e) {
+            Logger.e(TAG, 'pip action error= ' + JSON.stringify(e))
+        }
+    }
+
+    private showControls(): void {
+        if (this.controllerHideTimer >= 0) {
+            clearTimeout(this.controllerHideTimer)
+            this.controllerHideTimer = -1
+        }
+        this.controlsVisible = true
+        this.titleOverlay.setVisible(true)
+        this.controllerOverlay.setVisible(true)
+    }
+
+    private scheduleHideControls(): void {
+        if (this.controllerHideTimer >= 0) {
+            clearTimeout(this.controllerHideTimer)
+        }
+        this.controllerHideTimer = setTimeout(() => {
+            this.controllerHideTimer = -1
+            this.controlsVisible = false
+            this.titleOverlay.setVisible(false)
+            this.controllerOverlay.setVisible(false)
+        }, CONTROLLER_HIDE_DELAY)
     }
 
     build() {
         NavDestination() {
-            Column() {
-                // 展示当前内核支持的能力，用于验证 CcPlayer.isFeatureSupported
-                Text(this.supportedFeatures)
-                    .fontSize(12)
-                    .fontColor('#ff666666')
-                    .width("100%")
-                    .padding({ left: 16, right: 16, bottom: 8 })
+            Scroll() {
+                Column({ space: 16 }) {
+                    // 视频画面 + 默认 Overlay（使用 RelativeContainer 作为层叠容器）
+                    RelativeContainer() {
+                        CcPlayerView({
+                            player: this.player,
+                            asRatio: this.ratio,
+                            renderType: XComponentType.SURFACE,
+                            customAspectRatioValue: this.customRatioValue,
+                            // 需要自定义手势处理时可监听该回调，参考下方注释：
+                            // onGestureAction: (type: GestureType, percent: number, isTouchUp: boolean) => {
+                            //     this.gestureOverlay.setGestureType(type)
+                            //     this.gestureOverlay.setGesturePercent(percent)
+                            // },
+                            onSurfaceCreated: () => {
+                                this.loadSource(0)
+                            }
+                        })
+                        NodeContainer(this.gestureOverlay)
+                            .alignRules({
+                                center: { anchor: '__container__', align: VerticalAlign.Center },
+                                middle: { anchor: '__container__', align: HorizontalAlign.Center }
+                            })
+                        if (this.controlsVisible) {
+                            Row()
+                                .width('100%')
+                                .height(64)
+                                .linearGradient({
+                                    angle: 180,
+                                    colors: [[AppColor.scrimTransparent, 0], ['#B3000000', 1]]
+                                })
+                                .alignRules({
+                                    bottom: { anchor: '__container__', align: VerticalAlign.Bottom }
+                                })
+                                .hitTestBehavior(HitTestMode.None)
+                        }
+                        NodeContainer(this.controllerOverlay)
+                            .alignRules({
+                                bottom: { anchor: '__container__', align: VerticalAlign.Bottom }
+                            })
+                        NodeContainer(this.titleOverlay)
+                            .alignRules({
+                                top: { anchor: '__container__', align: VerticalAlign.Top }
+                            })
+                        NodeContainer(this.loadingOverlay)
+                            .alignRules({
+                                center: { anchor: '__container__', align: VerticalAlign.Center },
+                                middle: { anchor: '__container__', align: HorizontalAlign.Center }
+                            })
+                    }
+                    .width('100%')
+                    .aspectRatio(16 / 9)
+                    .borderRadius(AppRadius.card)
+                    .clip(true)
+                    .backgroundColor(AppColor.stage)
+                    .onTouch((event: TouchEvent) => {
+                        if (event.type === TouchType.Down) {
+                            this.showControls()
+                        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+                            this.scheduleHideControls()
+                        }
+                    })
 
-                RelativeContainer() {
-                    // video view
-                    CcPlayerView({
-                        player: this.player,
-                        asRatio: this.ratio,
-                        renderType: XComponentType.SURFACE,
-                        // AspectRatio.Custom时生效，非Custom随便填个正数值即可，由于@link局限性，即时非必填参数必须在此声明
-                        customAspectRatioValue: this.customRatioValue,
-                        // onGestureAction: (type: GestureType, percent: number, isTouchUp: boolean) => {
-                        //     // 用户可以参考下面代码自己手动处理手势事件
-                        //     // this.gestureOverlay.setGestureType(type)
-                        //     // this.gestureOverlay.setGesturePercent(percent)
-                        //     // this.handleGestureAction(type, percent, isTouchUp)
-                        // },
-                        onSurfaceCreated: () => {
-                            this.playIndex = 0
-                            let src = MediaSourceFactory.createAssets(MOCK_SOURCE[0][0], MOCK_SOURCE[0][1], MOCK_SOURCE[0][2])
-                            this.player.setMediaSource(src, () => {
-                                // 模拟1.5s的loading状态，用于展示LoadingOverlay
-                                setTimeout(() => {
-                                    this.player.start()
-                                }, 1500)
+                    Column({ space: 2 }) {
+                        Text('单击显示控制栏 · 双击暂停/播放 · 横向滑动调进度')
+                            .fontSize(AppFont.caption)
+                            .fontColor(AppColor.textTertiary)
+                        Text('左半屏上下滑动调亮度 · 右半屏上下滑动调音量')
+                            .fontSize(AppFont.caption)
+                            .fontColor(AppColor.textTertiary)
+                    }
+                    .width('100%')
+                    .alignItems(HorizontalAlign.Center)
+
+                    SectionCard({
+                        title: '播放控制',
+                        subtitle: 'CcPlayerView + 默认 Overlay',
+                        badge: playerStateLabel(this.playerState)
+                    }) {
+                        Row({ space: 12 }) {
+                            IconButton({
+                                icon: this.playerState === PlayerState.STATE_STARTED ||
+                                this.playerState === PlayerState.STATE_BUFFER_START ?
+                                    $r('sys.symbol.pause') : $r('sys.symbol.play_fill'),
+                                diameter: 52,
+                                iconSize: 22,
+                                primary: true,
+                                onTap: () => {
+                                    this.togglePlay()
+                                }
+                            })
+                            Blank()
+                            SampleButton({
+                                label: '下一个',
+                                icon: $r('sys.symbol.forward_end_fill'),
+                                showIcon: true,
+                                onTap: () => {
+                                    this.playNext()
+                                }
+                            })
+                            SampleButton({
+                                label: this.pipActive ? '退出画中画' : '画中画',
+                                icon: $r('sys.symbol.rectangle_on_rectangle'),
+                                showIcon: true,
+                                variant: ButtonVariant.TONAL,
+                                onTap: () => {
+                                    this.togglePip()
+                                }
                             })
                         }
-                    })
-                    // default gesture overlay
-                    NodeContainer(this.gestureOverlay)
-                        .alignRules({
-                            center: { anchor: '__container__', align: VerticalAlign.Center },
-                            middle: { anchor: '__container__', align: HorizontalAlign.Center },
-                        })
-                    // default controller overlay
-                    NodeContainer(this.controllerOverlay)
-                        .alignRules({
-                            bottom: { anchor: '__container__', align: VerticalAlign.Bottom },
-                        })
-                    // default title overlay
-                    NodeContainer(this.titleOverlay)
-                        .alignRules({
-                            top: { anchor: '__container__', align: VerticalAlign.Top },
-                        })
-                    // default loading overlay
-                    NodeContainer(this.loadingOverlay)
-                        .alignRules({
-                            center: { anchor: '__container__', align: VerticalAlign.Center },
-                            middle: { anchor: '__container__', align: HorizontalAlign.Center },
-                        })
-                }
-                .width("100%")
-                .height(500)
-                .onTouch((ev) => {
-                    if (ev.type === TouchType.Down) {
-                        clearTimeout(this.controllerHideTimer)
-                        this.titleOverlay.setVisible(true)
-                        this.controllerOverlay.setVisible(true)
+                        .width('100%')
+                        .alignItems(VerticalAlign.Center)
                     }
-                    if (ev.type === TouchType.Up) {
-                        this.controllerHideTimer = setTimeout(() => {
-                            this.titleOverlay.setVisible(false)
-                            this.controllerOverlay.setVisible(false)
-                        }, 2000)
+
+                    SectionCard({
+                        title: '画面比例',
+                        subtitle: 'AspectRatio · FILL 拉伸填充，STRETCH 保持比例裁切填充'
+                    }) {
+                        Flex({ wrap: FlexWrap.Wrap }) {
+                            ForEach(RATIO_OPTIONS, (option: RatioOption) => {
+                                Row() {
+                                    ChoiceChip({
+                                        label: option.label,
+                                        selected: this.ratio === option.ratio,
+                                        onTap: () => {
+                                            this.selectRatio(option)
+                                        }
+                                    })
+                                }
+                                .margin({ right: 8, bottom: 8 })
+                            }, (option: RatioOption) => option.label)
+                        }
+                        .width('100%')
                     }
-                })
 
-
-                Row() {
-                    CButton({
-                        text: "start",
-                        onAction: () => {
-                            this.player.start()
+                    SectionCard({ title: '内核能力', subtitle: 'isFeatureSupported 查询当前播放内核支持的能力' }) {
+                        Flex({ wrap: FlexWrap.Wrap }) {
+                            ForEach(this.features, (item: FeatureItem) => {
+                                Row({ space: 4 }) {
+                                    SymbolGlyph(item.supported ? $r('sys.symbol.checkmark_circle_fill') :
+                                    $r('sys.symbol.xmark_circle_fill'))
+                                        .fontSize(12)
+                                        .fontColor([item.supported ? AppColor.accent : AppColor.textTertiary])
+                                    Text(item.label)
+                                        .fontSize(AppFont.caption + 1)
+                                        .fontColor(item.supported ? AppColor.textPrimary : AppColor.textTertiary)
+                                }
+                                .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                                .backgroundColor(item.supported ? AppColor.accentSoft : AppColor.surfaceAlt)
+                                .borderRadius(AppRadius.chip)
+                                .margin({ right: 8, bottom: 8 })
+                            }, (item: FeatureItem) => item.label)
                         }
-                    })
-                    CButton({
-                        text: "pause",
-                        onAction: () => {
-                            this.player.pause()
-                        }
-                    })
-                    CButton({
-                        text: "StartPip",
-                        onAction: async () => {
-                            await this.player.enablePip(this.navigationId)
-                            this.player.startPip()
-                        }
-                    })
-                    CButton({
-                        text: "StopPip",
-                        onAction: () => {
-                            this.player.stopPip()
-                        }
-                    })
-                    CButton({
-                        text: "next",
-                        onAction: () => {
-                            if (this.playIndex === 0) {
-                                this.playIndex = 1
-                                let src = MediaSourceFactory.createAssets(MOCK_SOURCE[1][0], MOCK_SOURCE[1][1], MOCK_SOURCE[1][2])
-                                this.player.setMediaSource(src, () => {
-                                    // 模拟1.5s的loading状态，用于展示LoadingOverlay
-                                    setTimeout(() => {
-                                        this.player.start()
-                                    }, 1500)
-                                })
-                            } else {
-                                this.playIndex = 0
-                                let src = MediaSourceFactory.createAssets(MOCK_SOURCE[0][0], MOCK_SOURCE[0][1], MOCK_SOURCE[0][2])
-                                this.player.setMediaSource(src, () => {
-                                    // 模拟1.5s的loading状态，用于展示LoadingOverlay
-                                    setTimeout(() => {
-                                        this.player.start()
-                                    }, 1500)
-                                })
-                            }
-                        }
-                    })
+                        .width('100%')
+                    }
                 }
-                .width("100%")
-                .margin({ top: 16 })
-                .justifyContent(FlexAlign.SpaceEvenly)
-
-                Text("Video AspectRatio: " + this.ratioText)
-                    .width("100%")
-                    .textAlign(TextAlign.Start)
-                    .margin({ top: 16, bottom: 8 })
-                Row() {
-                    CButton({
-                        text: "AUTO",
-                        onAction: () => {
-                            this.ratio = AspectRatio.AUTO
-                            this.ratioText = "AUTO"
-                        }
-                    })
-                    CButton({
-                        text: "21:9",
-                        onAction: () => {
-                            this.ratio = AspectRatio.W_21_9
-                            this.ratioText = "21:9"
-                        }
-                    })
-                    CButton({
-                        text: "16:9",
-                        onAction: () => {
-                            this.ratio = AspectRatio.W_16_9
-                            this.ratioText = "16:9"
-                        }
-                    })
-                    CButton({
-                        text: "4:3",
-                        onAction: () => {
-                            this.ratio = AspectRatio.W_4_3
-                            this.ratioText = "4:3"
-                        }
-                    })
-                }
-                .width("100%")
-                .justifyContent(FlexAlign.SpaceEvenly)
-                Row() {
-                    CButton({
-                        text: "FILL",
-                        onAction: () => {
-                            this.ratio = AspectRatio.FILL
-                            this.ratioText = "FILL"
-                        }
-                    })
-                    CButton({
-                        text: "STRETCH",
-                        onAction: () => {
-                            this.ratio = AspectRatio.STRETCH
-                            this.ratioText = "STRETCH"
-                        }
-                    })
-                    CButton({
-                        text: "Custom",
-                        onAction: () => {
-                            this.customRatioValue = 1
-                            this.ratio = AspectRatio.CUSTOM
-                            this.ratioText = "Custom 1:1"
-                        }
-                    })
-                }
-                .width("100%")
-                .justifyContent(FlexAlign.SpaceEvenly)
+                .width('100%')
+                .padding({ left: AppSpace.page, right: AppSpace.page, top: 12, bottom: 32 })
             }
-            .width("100%")
-            .height("100%")
-            .padding(16)
-            .justifyContent(FlexAlign.Center)
+            .width('100%')
+            .height('100%')
+            .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .align(Alignment.Top)
         }
-        .width("100%")
-        .height("100%")
-        .title("CcPlayerViewSample")
+        .width('100%')
+        .height('100%')
+        .title({ main: '视频组件', sub: 'CcPlayerViewSample' }, { backgroundColor: AppColor.background })
+        .backgroundColor(AppColor.background)
     }
 }
