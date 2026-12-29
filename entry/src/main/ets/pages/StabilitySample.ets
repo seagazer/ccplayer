@@ -138,7 +138,8 @@ export struct StabilitySample {
                         customAspectRatioValue: this.customRatioValue
                     })
                         .width('100%')
-                        .aspectRatio(16 / 9)
+                        // 容器故意采用非 16:9 比例，便于看出 AUTO / FILL / STRETCH 的差异
+                        .aspectRatio(4 / 3)
                         .borderRadius(AppRadius.card)
                         .clip(true)
 
